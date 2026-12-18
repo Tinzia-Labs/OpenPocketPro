@@ -35,6 +35,8 @@ input,audio,form button{width:100%;margin-bottom:16px}
 .transcript-segment span{white-space:pre-wrap;overflow-wrap:anywhere}
 .transcript-segment .segment-time{min-height:32px;padding:2px 5px;border:0;background:transparent;color:#116556;font:600 13px ui-monospace,monospace;align-self:start}
 .transcript-segment small{grid-column:2;color:#8a4f00;letter-spacing:0}
+.transcript-segment .speaker-label{color:#315e78;font-size:12px}
+.muted{color:#5e6c66;font-size:14px}
 .transcript-segment.uncertain{background:#fff4dc}
 .transcript-segment.playing{background:#d5ebe0;border-radius:8px}
 .remember{display:flex;align-items:center;gap:10px;margin:0 0 16px;color:#496366}

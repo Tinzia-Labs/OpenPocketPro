@@ -128,6 +128,14 @@ async function refresh() {
         const text = document.createElement('span')
         text.textContent = segment.text
         line.append(jump, text)
+        if (r.diarization && r.diarization.status === 'ready') {
+          const speaker = document.createElement('small')
+          speaker.className = 'speaker-label'
+          const number = segment.speaker_id && Number(segment.speaker_id.match(/(\d+)$/)?.[1])
+          speaker.textContent = number === undefined || number === null ? 'Speaker unidentified · automatic labels' :
+            `Speaker ${number + 1} · automatic, unverified`
+          line.append(speaker)
+        }
         if (segment.uncertain) {
           const flag = document.createElement('small')
           flag.textContent = 'Uncertain'
@@ -140,6 +148,17 @@ async function refresh() {
     renderSummary(r.summary || '')
     $('actions').hidden = !['ready','failed'].includes(r.status)
     $('summary').hidden = !r.transcript
+    $('diarize').hidden = !r.segments?.length
+    $('diarize').disabled = r.diarization?.status === 'running'
+    const d = r.diarization
+    if (!d) $('diarization-status').textContent = r.segments?.length ?
+      'Speaker analysis has not been run.' : ''
+    else if (d.status === 'ready') {
+      const m = d.metrics || {}
+      $('diarization-status').textContent = `Experimental ${d.model_id || 'local speaker model'} · ` +
+        `${m.speakers ?? '?'} anonymous clusters · ${(m.processing_seconds || 0).toFixed(2)}s on ${m.gpu_name || 'local device'}. ` +
+        'Labels are unverified; short segments can remain unidentified.'
+    } else $('diarization-status').textContent = `Speaker analysis ${d.status}` + (d.error ? ` · ${d.error}` : '')
     const url = base + '/' + key + '/audio'
     if (audio.getAttribute('src') !== url) audio.src = url
     view('detail')
@@ -301,6 +320,12 @@ function retry(full) {
 }
 $('summary').onclick = () => retry(false)
 $('full').onclick = () => retry(true)
+$('diarize').onclick = async () => {
+  $('diarize').disabled = true
+  $('diarization-status').textContent = 'Running local speaker analysis…'
+  try { await api(base + '/' + key + '/diarize', ''); await route() }
+  catch(e) { error(e); $('diarize').disabled = false }
+}
 setInterval(() => {
   if (!document.hidden && $('login').hidden) refresh().catch(error)
 }, 6000)

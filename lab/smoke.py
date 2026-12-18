@@ -46,6 +46,8 @@ def check():
         assert c.post(base, headers=gateway, content=audio).json()["id"] == key
         url = base + "/" + key
         assert c.get(url + "/audio").status_code == 401
+        assert c.post(url + "/diarize").status_code == 401
+        assert c.get(url + "/diarization").status_code == 401
         assert c.get("/api/setup/status").json() == {"required": True}
         assert c.post("/api/setup", json={"setup_key": "wrong", "username": "admin",
                                           "password": "test-password-123"}).status_code == 401
@@ -69,6 +71,7 @@ def check():
         assert len(c.get(base).json()) == 1
         assert c.get(url).json()["captured"] == "2026-03-28T00:19:19"
         assert c.get(url + "/audio").content == audio
+        assert c.get(url + "/diarization").json() == []
         sample = c.get(url + "/audio", headers={"range": "bytes=0-2"})
         assert sample.status_code == 206 and sample.content == b"ID3"
         for _ in range(60):

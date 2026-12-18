@@ -142,6 +142,9 @@ def check():
         sample_id = c.get("/api/people").json()[0]["samples"][0]["id"]
         assert c.post(f"/api/people/samples/{sample_id}/split", headers={"X-Pocket":"1"}).is_success
         assert c.get("/api/people").json()[0]["sample_count"] == 0
+        rerun = c.post(url + "/diarize", headers={"X-Pocket":"1"})
+        assert rerun.is_success and rerun.json()["model_id"] == "nvidia/sortformer-test"
+        assert len(c.get(url + "/diarization").json()) == 2
         assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
         assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success

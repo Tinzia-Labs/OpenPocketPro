@@ -38,6 +38,9 @@ LLM_MODEL=qwen3:14b
 
 Set `STT_API_KEY` and `LLM_API_KEY` only if required. The speech server must
 accept multipart POST /v1/audio/transcriptions and return JSON with text.
+Speech activity filtering is enabled by default (`STT_VAD_FILTER=true`) to
+prevent long silent stretches from turning into repeated hallucinated phrases;
+set it to `false` only for a provider that does not support this request field.
 Ollama or another local server must support POST /v1/chat/completions.
 Defaults use loopback. There is no automatic fallback to a hosted provider.
 Changing either URL changes who receives the audio or transcript.

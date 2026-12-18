@@ -93,8 +93,10 @@ async def transcribe(item):
     async with endpoint("STT") as api:
         with (ROOT / item["id"]).open("rb") as src:
             files = {"file": ("recording" + item["ext"], src, TYPES[item["ext"]])}
+            vad_filter = os.getenv("STT_VAD_FILTER", "true").lower() in {"1", "true", "yes", "on"}
             response = await api.post("audio/transcriptions", files=files, data={
-                "model": os.getenv("STT_MODEL", "large-v3-turbo"), "response_format": "json"})
+                "model": os.getenv("STT_MODEL", "large-v3-turbo"),
+                "response_format": "json", "vad_filter": vad_filter})
         return response.raise_for_status().json()["text"].strip()
 
 

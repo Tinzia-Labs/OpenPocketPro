@@ -1,6 +1,6 @@
 # OpenPocketPro · experimental beta
 
-A single-owner phone library for Pocket recordings. The Mac handles Bluetooth,
+A single-owner phone library for Pocket recordings. The Mac handles Bluetooth and Wi-Fi,
 Tuna stores audio and queues work, and private OpenAI-compatible endpoints on a
 GPU host handle transcription and summaries. The phone can also import files.
 
@@ -115,33 +115,53 @@ Keep `POCKET_SETUP_KEY` and `POCKET_UPLOAD_KEY` separate. The setup key is
 bootstrap-only and can be removed from the server environment after setup.
 Automated gateways use upload keys, never the administrator password.
 
+## Daily use
+
+Open **Timeline** to browse local days and play a conversation. Search matches
+transcripts, titles, summaries, confirmed people and filenames. Pick a transcript
+line to hear the original. Split before a later line or merge with the preceding
+conversation on the same day. Edits are stored as offsets in the source audio
+and reattached to the nearest segment on reprocessing. They never cut audio.
+
+Set `POCKET_TIMEZONE` to an IANA zone (default `America/Chicago`). The timeline
+can join adjacent files and divide long recordings. A new date or a speech gap
+of at least 90 seconds starts a new conversation. After 12 seconds of silence,
+a greeting, closing, topic cue or change of confirmed people can also start one.
+These rules are estimates. Use **People** to check names. Reanalysis carries
+forward unambiguous speaker corrections based on turn overlap. Review uncertain
+groups again before identifying them.
+
+Titles and summaries run automatically. Expand the daily digest for a local
+overview, conversation links, decisions and follow-ups. **Processing** shows
+jobs, errors, timing, gateway activity and model choices. Choose Large V3 or
+Turbo and use `POCKET_LOCAL_MODELS` for a comma-separated list of additional
+installed local summary models. Selections apply to future work.
+
+### Owner API
+
+Use the signed-in browser session. Send `X-Pocket: 1` on changes. Upload keys
+can only send recordings and gateway status. Do not log search queries.
+
+- `GET /api/timeline?q=&offset=0` returns seven matching local dates per page.
+  A day's digest covers the whole day even when a filter hides some entries.
+- `GET /api/conversations/{id}` returns a summary and ordered parts with
+  recording IDs and audio offsets. Refetch the timeline after edits.
+- `POST /api/conversations/{id}/edit` accepts query parameters
+  `action=split&index=N` (zero-based start of the new conversation),
+  `action=merge&previous=ID` or `action=summary`.
+- `GET /api/processing` returns queues, gateways and model choices.
+  `POST /api/processing/models?stt=NAME&llm=NAME` sets allowed defaults.
+- `POST /api/recordings/{id}/retry` regenerates the recording summary.
+  Add `?transcript_only=true` to refresh speech using existing speaker turns,
+  or `?full=true` for the full pipeline. Use `POST /api/recordings/{id}/diarize`
+  to rerun speaker analysis separately.
+
 ## Mac gateway
 
-Install this checkout in a dedicated Python environment on the Mac. Run
-`pocket-libre setup` only if the device is not already configured. The
-[original setup notes](UPSTREAM.md#setup) describe pairing and device keys.
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-export POCKET_SERVER=https://your-private-pocket-origin.example
-# Create an upload key in Account settings and supply it at the prompt.
-read -rs 'POCKET_UPLOAD_KEY?Upload key: '
-export POCKET_UPLOAD_KEY
-pocket-libre watch --upload --output-dir "$HOME/OpenPocketPro"
-```
-
-Leave watch running. Every 30 seconds the gateway checks **all verified MP3s**
-in that folder, including existing ones, against Pocket Libre's .downloads.json.
-It verifies the server's SHA-256 receipt before saving a local checkpoint.
-Failed transfers retry even if the device leaves. The Mac retains its copy.
-The upload key cannot read the library. The BLE key stays on the Mac.
-Omit --process to leave inference to the lab.
-
-To install the automatic macOS LaunchAgent, first create a dedicated upload key
-in Account settings, then run this from the Mac Terminal where the existing
-`pocket-libre` command and pairing are available:
+On the paired Mac, install Git and Python 3.10 or newer if missing. Leave the
+existing Pocket Libre pairing intact. Stop any separate watcher using the same
+device. In **Account**, create an upload key if this is the first installation.
+Run these commands once to install or update the login agent:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Tinzia-Labs/OpenPocketPro/main/scripts/install_macos_gateway.sh \
@@ -149,21 +169,28 @@ curl -fsSL https://raw.githubusercontent.com/Tinzia-Labs/OpenPocketPro/main/scri
 bash /tmp/install-openpocketpro-gateway.sh
 ```
 
-Paste the upload key at the hidden prompt. The installer reuses
-`~/.pocket-libre/config.toml`, leaves the device session key and output directory
-untouched, keeps the upload key in a file with mode 0600 under
-`~/Library/Application Support/OpenPocketPro`, and starts at login. Gateway
-heartbeat, last successful upload and error counts appear in Account settings.
-The current macOS watcher uses BLE; Pocket Libre's macOS Wi-Fi transfer still
-requires manually joining the Pocket access point, so automatic Wi-Fi-first
-transfer remains unimplemented.
+Paste the upload key at the hidden prompt or press Return to reuse the saved
+key. The installer reads `~/.pocket-libre/config.toml`, retains the configured
+output directory and stores its own runtime, logs and mode-0600 gateway.env
+under `~/Library/Application Support/OpenPocketPro`. The agent starts on login.
+Allow Bluetooth and Wi-Fi access if prompted.
+
+The gateway detects the Pocket over Bluetooth. With supported firmware, battery
+above 10% and a visible home network, it tries the Pocket Wi-Fi access point.
+This temporarily interrupts the Mac's normal Wi-Fi connection. The gateway
+attempts to rejoin the previous network and retries remaining files over
+Bluetooth if Wi-Fi transfer fails. If the Mac stays offline, reconnect it to
+the usual network. Verified downloads stay on disk and retry upload on the
+next pass. The agent checks the server's SHA-256 receipt before marking a file
+sent. Check **Processing** for the last device contact, battery when reported,
+transfer method, pending uploads, errors and last verified synchronization.
 
 ## Operations and limits
 
 - Import MP3, WAV, M4A, MP4 or WebM up to 256 MiB. Playback depends on device
   codec support. Lower limits can apply at the proxy and inference servers.
-- A valid YYYYMMDDhhmmss filename supplies device wall time without a timezone.
-  Other files use import time (UTC for sorting). Identical bytes share the first
+- Valid YYYYMMDDhhmmss and PHYYMMDDhhmmss filenames supply device wall time.
+  Other files use import time in the configured timezone. Identical bytes share the first
   import's metadata. Clock drift and time-zone changes are not corrected.
 - One process and one worker per volume. SQLite records the queue and results.
   Interrupted jobs resume on startup. Failures retry after 15, 30 and 60 seconds.

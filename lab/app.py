@@ -532,7 +532,15 @@ def account():
 async def gateway_status(request: Request):
     supplied = request.headers.get("authorization", "")
     token = supplied[7:] if supplied.startswith("Bearer ") else ""
-    data = await request.json()
+    with database() as db:
+        key = db.execute("SELECT id FROM upload_keys WHERE token_hash=? AND revoked IS NULL",
+                         (digest(token),)).fetchone() if token else None
+        if not key:
+            raise HTTPException(401)
+    try:
+        data = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Invalid gateway status")
     status = data.get("status")
     failures = data.get("failures", 0)
     last_sync = data.get("last_sync")
@@ -545,10 +553,6 @@ async def gateway_status(request: Request):
                                    not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,60}", last_error)):
         raise HTTPException(400, "Invalid gateway error")
     with database() as db:
-        key = db.execute("SELECT id FROM upload_keys WHERE token_hash=? AND revoked IS NULL",
-                         (digest(token),)).fetchone() if token else None
-        if not key:
-            raise HTTPException(401)
         db.execute("""INSERT INTO gateway_reports(upload_key_id,status,last_sync,failures,last_error,updated)
             VALUES(?,?,?,?,?,?) ON CONFLICT(upload_key_id) DO UPDATE SET status=excluded.status,
             last_sync=excluded.last_sync,failures=excluded.failures,last_error=excluded.last_error,

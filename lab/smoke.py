@@ -39,6 +39,7 @@ def check():
     with TestClient(app, base_url="https://testserver") as c:
         assert c.get(base).status_code == 401
         assert c.post(base, content=audio).status_code == 401
+        assert c.post("/api/gateway/status").status_code == 401
         assert c.get(base, headers=gateway).status_code == 401
         assert c.post(base, headers=gateway, content=b"invalid").status_code == 415
         key = c.post(base, headers=gateway, content=audio).json()["id"]

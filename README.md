@@ -70,7 +70,7 @@ sessions expire after 12 hours. Change the password or manage device upload keys
 from Account settings. New upload keys are displayed only once; the page lists
 their name, prefix, creation date and revocation status. Revoking a key stops
 future uploads from that device. Reset an administrator password on the server
-with `cd /opt && POCKET_DATA=/var/lib/openpocketpro python3 lab/cli.py reset-admin-password`;
+with `POCKET_DATA=/var/lib/openpocketpro /opt/venv/bin/python /opt/lab/cli.py reset-admin-password`;
 this revokes all browser sessions.
 
 Keep `POCKET_SETUP_KEY` and `POCKET_UPLOAD_KEY` separate. The setup key is

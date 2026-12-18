@@ -23,6 +23,13 @@ input,audio,form button{width:100%;margin-bottom:16px}
 #status,p{color:#496366}
 #notes,#words{white-space:pre-wrap;overflow-wrap:anywhere}
 #notes{padding:18px;background:#e3efe8;border-radius:14px}
+#notes h3{margin:16px 0 4px;font-size:15px}
+#notes ul{margin:4px 0 12px;padding-left:22px}
+.summary-type{color:#116556;text-transform:uppercase;letter-spacing:.08em}
+#actions{flex-wrap:wrap;justify-content:flex-start;margin:12px 0}
+#actions label{display:flex;align-items:center;gap:8px;color:#496366}
+#summary-mode{max-width:150px}
+.evidence-link{min-height:28px;padding:1px 7px;border-radius:7px;font:600 12px ui-monospace,monospace;color:#116556}
 .transcript-segment{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:9px 8px;border-bottom:1px solid #d5ddd6;scroll-margin:30vh}
 .transcript-segment span{white-space:pre-wrap;overflow-wrap:anywhere}
 .transcript-segment .segment-time{min-height:32px;padding:2px 5px;border:0;background:transparent;color:#116556;font:600 13px ui-monospace,monospace;align-self:start}

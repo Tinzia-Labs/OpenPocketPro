@@ -19,7 +19,11 @@ class MockAI(BaseHTTPRequestHandler):
         else:
             assert self.path == "/v1/chat/completions"
             assert b"zebra" in body
-            result = {"choices": [{"message": {"content": "Review requested."}}]}
+            summary = {"conversation_title": "", "conversation_type": "business",
+                       "summary": "Review requested.", "important_facts": [],
+                       "decisions": [], "commitments": [], "action_items": [],
+                       "dates_and_deadlines": [], "open_questions": []}
+            result = {"choices": [{"message": {"content": json.dumps(summary)}}]}
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(result).encode())
@@ -64,9 +68,10 @@ def check():
                 break
             time.sleep(.1)
         assert c.get(base + "?q=ZEBRA").json()[0]["id"] == key
-        assert c.get(url).json()["summary"] == "Review requested."
+        assert json.loads(c.get(url).json()["summary"])["summary"] == "Review requested."
+        assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
-        assert c.post(url + "/retry?full=true", headers={"X-Pocket":"1"}).is_success
+        assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success
         assert c.get(url + "/audio").content == audio
         assert c.post("/api/logout", headers={"X-Pocket":"1"}).is_success
         assert c.get(url).status_code == 401

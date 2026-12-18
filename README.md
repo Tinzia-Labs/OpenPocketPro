@@ -74,6 +74,12 @@ POCKET_BENCHMARK_DIR=/var/lib/openpocketpro/benchmarks \
 The default sweep uses the configured private STT endpoint and API key. Benchmark
 transcripts and references must never be committed or sent to a hosted provider.
 
+The recording view supports Automatic, Personal, Business, Meeting and Detailed
+summary modes. Structured JSON is stored per processing run and its factual list
+items cite transcript segment labels; those labels jump to the supporting audio
+time in the PWA. Older plain-text summaries continue to display as-is. Re-run a
+summary without audio inference from the recording view.
+
 For Ollama's native chat API, set `LLM_API_STYLE=ollama`, set `LLM_BASE_URL`
 to the Ollama origin without `/v1`, and set `LLM_MODEL` to an installed model.
 This mode disables Qwen thinking and caps generated output so summaries are

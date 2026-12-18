@@ -47,6 +47,65 @@ function audioClock(seconds) {
   return hours ? `${hours}:${String(minutes).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}` :
     `${minutes}:${String(seconds % 60).padStart(2,'0')}`
 }
+function renderSummary(value) {
+  let data
+  try { data = JSON.parse(value) } catch { data = null }
+  const notes = $('notes')
+  notes.replaceChildren()
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    notes.textContent = value || 'No summary yet.'
+    return
+  }
+  if (data.conversation_title) {
+    const title = document.createElement('h3')
+    title.textContent = data.conversation_title
+    notes.append(title)
+  }
+  if (data.conversation_type) {
+    const type = document.createElement('small')
+    type.className = 'summary-type'
+    type.textContent = data.conversation_type
+    notes.append(type)
+  }
+  if (data.summary) {
+    const summary = document.createElement('p')
+    summary.textContent = data.summary
+    notes.append(summary)
+  }
+  const fields = [
+    ['participants','Participants','name'], ['important_facts','Important facts','fact'],
+    ['decisions','Decisions','decision'], ['commitments','Commitments','commitment'],
+    ['action_items','Suggested actions','action'], ['dates_and_deadlines','Dates and deadlines','date_or_deadline'],
+    ['open_questions','Open questions','question']
+  ]
+  for (const [field,label,main] of fields) {
+    const items = Array.isArray(data[field]) ? data[field] : []
+    if (!items.length) continue
+    const heading = document.createElement('h3')
+    heading.textContent = label
+    const list = document.createElement('ul')
+    for (const item of items) {
+      const li = document.createElement('li')
+      const extras = [item[main], item.owner && 'Owner: ' + item.owner,
+        item.due && 'Due: ' + item.due, item.context, item.kind === 'suggestion' && 'Suggested']
+        .filter(Boolean)
+      li.append(document.createTextNode(extras.join(' · ')))
+      for (const ref of (item.segment_ids || [])) {
+        const number = Number(String(ref).match(/\d+/)?.[0])
+        const segment = transcriptSegmentNodes[number - 1]
+        if (!segment) continue
+        const link = document.createElement('button')
+        link.className = 'evidence-link'
+        link.textContent = 'S' + number
+        link.setAttribute('aria-label', 'Play supporting transcript segment ' + number)
+        link.onclick = () => { audio.currentTime = segment.start; audio.play() }
+        li.append(' ', link)
+      }
+      list.append(li)
+    }
+    notes.append(heading, list)
+  }
+}
 async function refresh() {
   const seq = ++generation
   if (key) {
@@ -54,7 +113,7 @@ async function refresh() {
     if (seq !== generation) return
     $('name').textContent = r.name
     $('status').textContent = recorded(r) + ' · ' + recordingStatus(r)
-    $('notes').textContent = r.summary || 'No summary yet.'
+    $('summary-mode').value = r.summary_mode || 'automatic'
     $('words').replaceChildren()
     transcriptSegmentNodes = []
     if (r.segments && r.segments.length) {
@@ -78,6 +137,7 @@ async function refresh() {
         transcriptSegmentNodes.push({node:line, start:segment.start, end:segment.end})
       }
     } else $('words').textContent = r.transcript || 'No transcript yet.'
+    renderSummary(r.summary || '')
     $('actions').hidden = !['ready','failed'].includes(r.status)
     $('summary').hidden = !r.transcript
     const url = base + '/' + key + '/audio'
@@ -214,7 +274,8 @@ $('prev').onclick = () => { offset = Math.max(0, offset-50); route() }
 $('next').onclick = () => { offset += 50; route() }
 function retry(full) {
   if (!confirm('Replace the current ' + (full ? 'transcript and summary' : 'summary') + '? The audio stays intact.')) return
-  api(base + '/' + key + '/retry?full=' + full, '').then(route).catch(error)
+  const mode = encodeURIComponent($('summary-mode').value || 'automatic')
+  api(base + '/' + key + '/retry?full=' + full + '&mode=' + mode, '').then(route).catch(error)
 }
 $('summary').onclick = () => retry(false)
 $('full').onclick = () => retry(true)

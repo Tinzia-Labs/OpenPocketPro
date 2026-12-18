@@ -23,6 +23,12 @@ input,audio,form button{width:100%;margin-bottom:16px}
 #status,p{color:#496366}
 #notes,#words{white-space:pre-wrap;overflow-wrap:anywhere}
 #notes{padding:18px;background:#e3efe8;border-radius:14px}
+.transcript-segment{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:9px 8px;border-bottom:1px solid #d5ddd6;scroll-margin:30vh}
+.transcript-segment span{white-space:pre-wrap;overflow-wrap:anywhere}
+.transcript-segment .segment-time{min-height:32px;padding:2px 5px;border:0;background:transparent;color:#116556;font:600 13px ui-monospace,monospace;align-self:start}
+.transcript-segment small{grid-column:2;color:#8a4f00;letter-spacing:0}
+.transcript-segment.uncertain{background:#fff4dc}
+.transcript-segment.playing{background:#d5ebe0;border-radius:8px}
 .remember{display:flex;align-items:center;gap:10px;margin:0 0 16px;color:#496366}
 .remember input{width:20px;min-height:20px;margin:0;accent-color:#116556}
 .key-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #d5ddd6;overflow-wrap:anywhere}

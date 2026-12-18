@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id)
 const base = '/api/recordings'
 const audio = document.querySelector('audio')
 let key = '', offset = 0, generation = 0
+let transcriptSegmentNodes = []
 const error = e => { $('message').textContent = e.message }
 function view(page) {
   for (const name of ['setup','login','library','detail','settings']) $(name).hidden = name !== page
@@ -39,6 +40,13 @@ function recorded(r) {
 function recordingStatus(r) {
   return r.status + (r.error ? ' · ' + r.error : '')
 }
+function audioClock(seconds) {
+  seconds = Math.max(0, Math.floor(seconds || 0))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds % 3600 / 60)
+  return hours ? `${hours}:${String(minutes).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}` :
+    `${minutes}:${String(seconds % 60).padStart(2,'0')}`
+}
 async function refresh() {
   const seq = ++generation
   if (key) {
@@ -47,7 +55,29 @@ async function refresh() {
     $('name').textContent = r.name
     $('status').textContent = recorded(r) + ' · ' + recordingStatus(r)
     $('notes').textContent = r.summary || 'No summary yet.'
-    $('words').textContent = r.transcript || 'No transcript yet.'
+    $('words').replaceChildren()
+    transcriptSegmentNodes = []
+    if (r.segments && r.segments.length) {
+      for (const segment of r.segments) {
+        const line = document.createElement('div')
+        line.className = 'transcript-segment' + (segment.uncertain ? ' uncertain' : '')
+        const jump = document.createElement('button')
+        jump.className = 'segment-time'
+        jump.textContent = audioClock(segment.start)
+        jump.setAttribute('aria-label', 'Play from ' + jump.textContent)
+        jump.onclick = () => { audio.currentTime = segment.start; audio.play() }
+        const text = document.createElement('span')
+        text.textContent = segment.text
+        line.append(jump, text)
+        if (segment.uncertain) {
+          const flag = document.createElement('small')
+          flag.textContent = 'Uncertain'
+          line.append(flag)
+        }
+        $('words').append(line)
+        transcriptSegmentNodes.push({node:line, start:segment.start, end:segment.end})
+      }
+    } else $('words').textContent = r.transcript || 'No transcript yet.'
     $('actions').hidden = !['ready','failed'].includes(r.status)
     $('summary').hidden = !r.transcript
     const url = base + '/' + key + '/audio'
@@ -74,6 +104,10 @@ async function refresh() {
   $('prev').hidden = !offset
   $('next').hidden = rows.length < 50
 }
+audio.addEventListener('timeupdate', () => {
+  const current = transcriptSegmentNodes.find(s => audio.currentTime >= s.start && audio.currentTime < s.end)
+  for (const s of transcriptSegmentNodes) s.node.classList.toggle('playing', s === current)
+})
 function route() {
   key = /^#[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : ''
   $('message').textContent = ''

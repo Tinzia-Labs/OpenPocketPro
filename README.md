@@ -45,6 +45,35 @@ Ollama or another local server must support POST /v1/chat/completions.
 Defaults use loopback. There is no automatic fallback to a hosted provider.
 Changing either URL changes who receives the audio or transcript.
 
+### Local faster-whisper controls and benchmark
+
+`lab/whisper_flex.py` is a private, CUDA-backed OpenAI-style transcription
+endpoint. It accepts Turbo and Large V3, VAD controls, previous-text
+conditioning, decoding thresholds and word timestamps. Keep it on a trusted
+private network; require `INFERENCE_API_KEY`. The application records the model,
+decode parameters, timing and GPU memory readings for each processing run.
+Set `STT_INITIAL_PROMPT` to a short, privacy-safe vocabulary hint for relevant
+names and technical terms. Validate it on representative speech; the synthetic
+sample recovered “Thanh” with this hint and reduced WER from 12.5% to 9.4%.
+
+`lab/benchmark.py` runs a repeatable matrix for both model sizes, VAD on/off,
+previous-text conditioning on/off, and three VAD threshold/silence/padding
+combinations. It writes JSONL metric records and transcript files with mode
+0600 into `POCKET_BENCHMARK_DIR`; protect that directory like the audio library.
+Place manually checked transcripts in a separate private directory using the
+matching audio basename plus `.txt` to calculate WER. Without that reference,
+the benchmark reports repetition, confidence, segment timing, RTF and GPU
+memory, but cannot measure missing speech or lexical accuracy.
+
+```sh
+RECORDING_SHA256='replace-with-recording-file-id'
+POCKET_BENCHMARK_DIR=/var/lib/openpocketpro/benchmarks \
+  python -m lab.benchmark "/var/lib/openpocketpro/$RECORDING_SHA256"
+```
+
+The default sweep uses the configured private STT endpoint and API key. Benchmark
+transcripts and references must never be committed or sent to a hosted provider.
+
 For Ollama's native chat API, set `LLM_API_STYLE=ollama`, set `LLM_BASE_URL`
 to the Ollama origin without `/v1`, and set `LLM_MODEL` to an installed model.
 This mode disables Qwen thinking and caps generated output so summaries are

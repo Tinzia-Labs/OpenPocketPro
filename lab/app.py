@@ -1,7 +1,9 @@
 """Single-process private Pocket library and durable inference worker."""
 import asyncio
+import collections
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -89,15 +91,85 @@ def endpoint(kind):
                              trust_env=False, follow_redirects=False)
 
 
-async def transcribe(item):
+def stt_configuration(overrides=None):
+    truth = lambda name, default: os.getenv(name, default).lower() in {"1", "true", "yes", "on"}
+    config = {
+        "model": os.getenv("STT_MODEL", "large-v3-turbo"),
+        "vad_filter": truth("STT_VAD_FILTER", "true"),
+        "condition_on_previous_text": truth("STT_CONDITION_ON_PREVIOUS_TEXT", "false"),
+        "vad_threshold": float(os.getenv("STT_VAD_THRESHOLD", "0.5")),
+        "vad_min_silence_duration_ms": int(os.getenv("STT_VAD_MIN_SILENCE_MS", "1000")),
+        "vad_speech_pad_ms": int(os.getenv("STT_VAD_SPEECH_PAD_MS", "350")),
+        "word_timestamps": True,
+        "initial_prompt": os.getenv("STT_INITIAL_PROMPT") or None,
+        "beam_size": int(os.getenv("STT_BEAM_SIZE", "5")),
+        "temperature": float(os.getenv("STT_TEMPERATURE", "0")),
+        "no_speech_threshold": float(os.getenv("STT_NO_SPEECH_THRESHOLD", "0.6")),
+        "log_prob_threshold": float(os.getenv("STT_LOG_PROB_THRESHOLD", "-1")),
+        "compression_ratio_threshold": float(os.getenv("STT_COMPRESSION_RATIO_THRESHOLD", "2.4")),
+        "hallucination_silence_threshold": float(os.getenv("STT_HALLUCINATION_SILENCE_THRESHOLD", "2")),
+    }
+    if overrides:
+        config.update(overrides)
+    return config
+
+
+async def transcribe(item, overrides=None):
+    config = stt_configuration(overrides)
     async with endpoint("STT") as api:
         with (ROOT / item["id"]).open("rb") as src:
             files = {"file": ("recording" + item["ext"], src, TYPES[item["ext"]])}
-            vad_filter = os.getenv("STT_VAD_FILTER", "true").lower() in {"1", "true", "yes", "on"}
             response = await api.post("audio/transcriptions", files=files, data={
-                "model": os.getenv("STT_MODEL", "large-v3-turbo"),
-                "response_format": "json", "vad_filter": vad_filter})
-        return response.raise_for_status().json()["text"].strip()
+                **config, "response_format": "verbose_json"})
+    result = response.raise_for_status().json()
+    text = result.get("text", "").strip()
+    segments = result.get("segments", [])
+    metrics = {k: result.get(k) for k in (
+        "duration", "duration_after_vad", "detected_speech_seconds", "speech_seconds",
+        "processing_seconds", "load_seconds", "real_time_factor", "gpu_memory_mib",
+        "gpu_memory_baseline_mib", "gpu_memory_peak_mib", "gpu_memory_delta_mib",
+        "language", "language_probability", "model_id", "inference_server_version")}
+    return {"text": text, "segments": segments, "metrics": metrics, "config": config}
+
+
+def repetition_stats(text):
+    tokens = re.findall(r"[\w'-]+", text.lower())
+    counts = collections.Counter(tuple(tokens[i:i + 5]) for i in range(max(0, len(tokens) - 4)))
+    repeated_ngrams = max(counts.values(), default=0)
+    phrase_repetitions = len(re.findall(r"i love you\s*,?\s*baby", text, re.IGNORECASE))
+    return {"target_phrase_repetitions": phrase_repetitions,
+            "max_repeated_fivegram": repeated_ngrams,
+            "suspicious": phrase_repetitions >= 4 or repeated_ngrams >= 8}
+
+
+def save_transcription_attempt(run_id, attempt, result, selected=False):
+    quality = repetition_stats(result["text"])
+    data = {"metrics": result["metrics"], "quality": quality}
+    with database() as db:
+        db.execute("""INSERT INTO transcription_attempts
+            (run_id,attempt,configuration,metrics,transcript,selected,created)
+            VALUES (?,?,?,?,?,?,?)""", (run_id, attempt, json.dumps(result["config"]),
+            json.dumps(data), result["text"], int(selected), time.time()))
+    return quality
+
+
+def save_segments(run_id, segments):
+    with database() as db:
+        db.execute("DELETE FROM transcript_segments WHERE run_id=?", (run_id,))
+        for index, segment in enumerate(segments):
+            avg_logprob = segment.get("avg_logprob")
+            no_speech = segment.get("no_speech_prob")
+            compression = segment.get("compression_ratio")
+            uncertain = int((avg_logprob is not None and avg_logprob < -1.0)
+                            or (no_speech is not None and no_speech > 0.6)
+                            or (compression is not None and compression > 2.4))
+            db.execute("""INSERT INTO transcript_segments
+                (run_id,ordinal,start,end,text,avg_logprob,no_speech_prob,compression_ratio,
+                 temperature,uncertain,words_json)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (run_id, index, segment.get("start", 0),
+                segment.get("end", 0), segment.get("text", ""), avg_logprob, no_speech,
+                compression, segment.get("temperature"), uncertain,
+                json.dumps(segment.get("words", []), ensure_ascii=False)))
 
 
 async def summarize(transcript):
@@ -136,9 +208,57 @@ async def process_one():
         return False
     key = item["id"]
     stage = "transcribing" if not item["transcript"] else "summarizing"
+    run_id = uuid4().hex
+    config = stt_configuration() if stage == "transcribing" else {}
+    source_run_id = item["latest_run_id"] if "latest_run_id" in item.keys() else None
+    with database() as db:
+        db.execute("""INSERT INTO processing_runs
+            (id,recording_id,parent_run_id,created,status,stt_model,stt_parameters,
+             llm_model,llm_api_style,transcript)
+            VALUES (?,?,?,?,?,?,?,?,?,?)""", (run_id, key, source_run_id, time.time(),
+            "running", config.get("model"), json.dumps(config), os.getenv("LLM_MODEL"),
+            os.getenv("LLM_API_STYLE", "openai"), item["transcript"]))
     update(key, status=stage, error=None)
     try:
-        transcript = item["transcript"] or await transcribe(item)
+        segments = []
+        stt_metrics = {}
+        if item["transcript"]:
+            transcript = item["transcript"]
+            with database() as db:
+                db.execute("""UPDATE processing_runs SET stt_model=(SELECT stt_model FROM processing_runs
+                    WHERE id=?), stt_parameters=(SELECT stt_parameters FROM processing_runs WHERE id=?),
+                    stt_metrics=(SELECT stt_metrics FROM processing_runs WHERE id=?),
+                    source_transcription_run_id=? WHERE id=?""",
+                    (source_run_id, source_run_id, source_run_id, source_run_id, run_id))
+        else:
+            first = await transcribe(item)
+            quality = repetition_stats(first["text"])
+            chosen = first
+            retry = None
+            if quality["suspicious"]:
+                retry = await transcribe(item, {
+                    "vad_filter": True, "condition_on_previous_text": False,
+                    "vad_min_silence_duration_ms": 1000, "vad_speech_pad_ms": 500,
+                    "no_speech_threshold": 0.45, "temperature": 0.0})
+                retry_quality = repetition_stats(retry["text"])
+                score = lambda q: 5 * q["target_phrase_repetitions"] + 3 * q["max_repeated_fivegram"]
+                if score(retry_quality) < score(quality):
+                    chosen = retry
+            save_transcription_attempt(run_id, 1, first, chosen is first)
+            if retry is not None:
+                save_transcription_attempt(run_id, 2, retry, chosen is retry)
+            transcript = chosen["text"]
+            segments = chosen["segments"]
+            stt_metrics = chosen["metrics"]
+            config = chosen["config"]
+            with database() as db:
+                db.execute("""UPDATE processing_runs SET stt_model=?,stt_parameters=?,stt_metrics=?,
+                    transcript=?,transcription_attempts=? WHERE id=?""", (config["model"],
+                    json.dumps(config), json.dumps(stt_metrics), transcript,
+                    2 if retry is not None else 1, run_id))
+            save_segments(run_id, segments)
+            update(key, latest_run_id=run_id, audio_duration=stt_metrics.get("duration"),
+                   speech_duration=stt_metrics.get("speech_seconds"))
         if not transcript:
             raise ValueError("No speech")
         stage = "summarizing"
@@ -147,12 +267,20 @@ async def process_one():
         if not summary:
             raise ValueError("Empty summary")
         update(key, summary=summary, status="ready", attempts=0)
+        update(key, latest_run_id=run_id)
+        with database() as db:
+            db.execute("""UPDATE processing_runs SET status='ready',completed=?,transcript=?,summary=?,
+                llm_model=?,llm_api_style=? WHERE id=?""", (time.time(), transcript, summary,
+                os.getenv("LLM_MODEL"), os.getenv("LLM_API_STYLE", "openai"), run_id))
     except Exception as exc:
         # Never expose provider response bodies, URLs, credentials or transcript text.
         code = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
         attempts = item["attempts"] + 1
         update(key, status="failed" if attempts >= 4 else "queued", attempts=attempts,
                retry_at=time.time() + 15 * 2 ** (attempts - 1), error=f"{stage} · {code}")
+        with database() as db:
+            db.execute("UPDATE processing_runs SET status='failed',completed=?,error=? WHERE id=?",
+                       (time.time(), f"{stage} · {code}", run_id))
     return True
 
 
@@ -169,7 +297,13 @@ async def lifespan(app):
         db.execute("""CREATE TABLE IF NOT EXISTS recordings (
             id TEXT PRIMARY KEY, name TEXT, ext TEXT, created REAL, captured TEXT, bytes INTEGER,
             status TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0,
-            retry_at REAL DEFAULT 0, error TEXT, transcript TEXT, summary TEXT)""")
+            retry_at REAL DEFAULT 0, error TEXT, transcript TEXT, summary TEXT,
+            latest_run_id TEXT, audio_duration REAL, speech_duration REAL)""")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(recordings)")}
+        for name, definition in (("latest_run_id", "TEXT"), ("audio_duration", "REAL"),
+                                 ("speech_duration", "REAL")):
+            if name not in columns:
+                db.execute(f"ALTER TABLE recordings ADD COLUMN {name} {definition}")
         db.execute("""CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL, created REAL NOT NULL)""")
@@ -179,11 +313,42 @@ async def lifespan(app):
         db.execute("""CREATE TABLE IF NOT EXISTS upload_keys (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
             prefix TEXT NOT NULL, created REAL NOT NULL, revoked REAL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS processing_runs (
+            id TEXT PRIMARY KEY, recording_id TEXT NOT NULL, parent_run_id TEXT,
+            source_transcription_run_id TEXT, created REAL NOT NULL, completed REAL,
+            status TEXT NOT NULL, stt_model TEXT, stt_parameters TEXT, stt_metrics TEXT,
+            transcription_attempts INTEGER DEFAULT 0, llm_model TEXT, llm_api_style TEXT,
+            transcript TEXT, summary TEXT, error TEXT)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS transcription_attempts (
+            id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, attempt INTEGER NOT NULL,
+            configuration TEXT NOT NULL, metrics TEXT NOT NULL, transcript TEXT NOT NULL,
+            selected INTEGER NOT NULL, created REAL NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS transcript_segments (
+            id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+            start REAL NOT NULL, end REAL NOT NULL, text TEXT NOT NULL,
+            avg_logprob REAL, no_speech_prob REAL, compression_ratio REAL,
+            temperature REAL, uncertain INTEGER DEFAULT 0, speaker_id TEXT,
+            words_json TEXT NOT NULL DEFAULT '[]', UNIQUE(run_id,ordinal))""")
         # Upgrade the original single upload token in-place. Store only a hash;
         # this does not touch recordings, transcripts, summaries, or job state.
         if not db.execute("SELECT 1 FROM upload_keys LIMIT 1").fetchone():
             db.execute("INSERT INTO upload_keys(id,name,token_hash,prefix,created) VALUES (?,?,?,?,?)",
                        (uuid4().hex, "Existing gateway", digest(UPLOAD), UPLOAD[:8], time.time()))
+        # Preserve the current transcript and summary as a legacy processing
+        # run before new timestamped runs are created for this recording.
+        for recording in db.execute("""SELECT * FROM recordings WHERE transcript IS NOT NULL
+                                      AND latest_run_id IS NULL""").fetchall():
+            legacy_id = uuid4().hex
+            db.execute("""INSERT INTO processing_runs
+                (id,recording_id,created,completed,status,stt_model,stt_parameters,
+                 llm_model,llm_api_style,transcript,summary)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (legacy_id, recording["id"],
+                recording["created"], recording["created"], "legacy",
+                os.getenv("STT_MODEL"), json.dumps({"legacy": True}),
+                os.getenv("LLM_MODEL"), os.getenv("LLM_API_STYLE", "openai"),
+                recording["transcript"], recording["summary"]))
+            db.execute("UPDATE recordings SET latest_run_id=? WHERE id=?",
+                       (legacy_id, recording["id"]))
         db.execute("UPDATE recordings SET status='queued' WHERE status IN ('transcribing','summarizing')")
     for leftover in ROOT.glob("*.part"):
         leftover.unlink()
@@ -405,9 +570,38 @@ def library(q: str = "", offset: int = 0):
 def detail(key: str):
     with database() as db:
         row = db.execute("SELECT * FROM recordings WHERE id=?", (key,)).fetchone()
+        segments = []
+        if row and row["latest_run_id"]:
+            latest = db.execute("""WITH RECURSIVE ancestry(id,source_id,depth) AS (
+                SELECT id,source_transcription_run_id,0 FROM processing_runs WHERE id=?
+                UNION ALL SELECT p.id,p.source_transcription_run_id,a.depth+1
+                FROM processing_runs p JOIN ancestry a ON p.id=a.source_id WHERE a.depth<32)
+                SELECT id FROM ancestry WHERE id IN
+                    (SELECT DISTINCT run_id FROM transcript_segments)
+                ORDER BY depth LIMIT 1""", (row["latest_run_id"],)).fetchone()
+            segment_run_id = latest[0] if latest else row["latest_run_id"]
+            segments = [dict(s) for s in db.execute("""SELECT ordinal,start,end,text,avg_logprob,
+                no_speech_prob,compression_ratio,temperature,uncertain,words_json
+                FROM transcript_segments WHERE run_id=? ORDER BY ordinal""", (segment_run_id,))]
     if not row:
         raise HTTPException(404)
-    return dict(row)
+    result = dict(row)
+    for segment in segments:
+        segment["words"] = json.loads(segment.pop("words_json") or "[]")
+    result["segments"] = segments
+    return result
+
+
+@app.get("/api/recordings/{key}/runs", dependencies=[Depends(owner)])
+def recording_runs(key: str):
+    with database() as db:
+        exists = db.execute("SELECT 1 FROM recordings WHERE id=?", (key,)).fetchone()
+        if not exists:
+            raise HTTPException(404)
+        return [dict(r) for r in db.execute("""SELECT id,parent_run_id,source_transcription_run_id,
+            created,completed,status,stt_model,stt_parameters,stt_metrics,transcription_attempts,
+            llm_model,llm_api_style,error FROM processing_runs WHERE recording_id=? ORDER BY created""",
+            (key,))]
 
 
 @app.get("/api/recordings/{key}/audio", dependencies=[Depends(owner)])

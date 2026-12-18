@@ -169,10 +169,20 @@ def check():
                       headers={"X-Pocket":"1"}).is_success
         assert len(days()[1]["items"])==2
         assert c.get(url+"/audio").content==audio
+        for _ in range(100):
+            if all(day.get("overview") for day in days()):
+                break
+            time.sleep(.1)
+        assert all(day["overview"]=="Review requested." for day in days())
         assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
         assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success
         assert c.get(url + "/audio").content == audio
+        for _ in range(100):
+            if c.get(url).json()["status"]=="ready" and not c.get("/api/processing").json()["digests"]:
+                break
+            time.sleep(.1)
+        assert c.get(url).json()["status"]=="ready"
         assert c.post("/api/logout", headers={"X-Pocket":"1"}).is_success
         assert c.get(url).status_code == 401
     update(key, status="transcribing", retry_at=time.time() + 100)

@@ -34,6 +34,13 @@ def migrate(db):
             retry_at REAL DEFAULT 0, model TEXT, mode TEXT);
         CREATE INDEX IF NOT EXISTS daily_active ON conversations(active, start);
         CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS digests (
+            day TEXT PRIMARY KEY, version TEXT, overview TEXT, model TEXT, created REAL);
+        CREATE TABLE IF NOT EXISTS digest_queue (
+            day TEXT PRIMARY KEY, retry_at REAL DEFAULT 0, error TEXT);
+        CREATE TRIGGER IF NOT EXISTS changed_summary AFTER UPDATE OF status ON conversations
+            WHEN NEW.active=1 BEGIN
+            INSERT OR IGNORE INTO digest_queue(day) VALUES(NEW.day); END;
         CREATE TABLE IF NOT EXISTS daily_dirty (id INTEGER PRIMARY KEY);
         INSERT OR IGNORE INTO daily_dirty VALUES(1);
         UPDATE conversations SET status='queued' WHERE status='running';
@@ -128,6 +135,8 @@ def rebuild(db):
             groups.append([])
         groups[-1].append(part)
     db.execute("UPDATE conversations SET active=0 WHERE active=1")
+    db.executemany("INSERT OR IGNORE INTO digest_queue(day) VALUES(?)",
+                   [(day,) for day in {group[0]["local"][:10] for group in groups}])
     for group in groups:
         first = group[0]
         fingerprint = [(p["recording"],p["start"],p["end"],p["text"],p["mode"],p["model"]) for p in group]
@@ -189,6 +198,55 @@ async def process(database, summarize):
             db.execute("""UPDATE conversations SET status=CASE WHEN attempts>=2 THEN 'failed' ELSE 'queued' END,
                 attempts=attempts+1,error=?,retry_at=? WHERE id=?""",
                 (type(exc).__name__,time.time()+30,cid))
+    return True
+
+
+
+
+def collect_digest(db, day):
+    rows = db.execute("""SELECT id,title,summary,status FROM conversations WHERE day=? AND active=1
+                         ORDER BY julianday(start),id""",(day,)).fetchall()
+    if not rows or any(r["status"]!="ready" for r in rows):
+        return None,None
+    sources = [(r["id"], r["title"], json.loads(r["summary"])["summary"]) for r in rows]
+    return hashlib.sha256(json.dumps(sources).encode()).hexdigest(), sources
+
+
+async def digest_one(database, summarize):
+    with database() as db:
+        row = db.execute("""SELECT day FROM digest_queue WHERE retry_at<=?
+            AND NOT EXISTS(SELECT 1 FROM conversations c WHERE c.active=1 AND c.day=digest_queue.day
+                           AND c.status!='ready') ORDER BY day DESC LIMIT 1""",(time.time(),)).fetchone()
+        if not row:
+            return False
+        day = row[0]
+        version,sources = collect_digest(db, day)
+        if not sources or db.execute("SELECT 1 FROM digests WHERE day=? AND version=?",(day,version)).fetchone():
+            db.execute("DELETE FROM digest_queue WHERE day=?",(day,))
+            return True
+        model = choices(db)["llm"]
+    try:
+        notes = [title+" — "+summary for _,title,summary in sources] if len(sources)>1 else [sources[0][2]]
+        # Bound each call and combine in chronological order on long days.
+        while len(notes)>1:
+            reduced = []
+            for i in range(0,len(notes),8):
+                batch = [n[:1600] for n in notes[i:i+8]]
+                raw = await summarize(json.dumps(batch,ensure_ascii=False), model=model, digest=True)
+                brief = json.loads(raw)["summary"].strip()
+                if not brief or brief.startswith("{"):
+                    raise ValueError("Empty digest")
+                reduced.append(brief)
+            notes = reduced
+        with database() as db:
+            if collect_digest(db,day)[0]==version:
+                db.execute("INSERT OR REPLACE INTO digests VALUES(?,?,?,?,?)",
+                           (day,version,notes[0],model,time.time()))
+                db.execute("DELETE FROM digest_queue WHERE day=?",(day,))
+    except Exception as exc:
+        with database() as db:
+            db.execute("UPDATE digest_queue SET error=?,retry_at=? WHERE day=?",
+                       (type(exc).__name__,time.time()+300,day))
     return True
 
 
@@ -270,6 +328,10 @@ def register(app, database, owner):
                     day["items"].append(dict(id=row["id"],start=row["start"],title=row["title"],
                         people=names,status=row["status"],previous=previous,summary=summary.get("summary",""),
                         files=len({p["recording"] for p in parts})))
+            for digest in db.execute("""SELECT day,overview FROM digests
+                    WHERE day NOT IN (SELECT day FROM digest_queue)"""):
+                if digest[0] in days:
+                    days[digest[0]]["overview"] = digest[1]
             results = [day for day in days.values() if day["items"]]
             start = max(0,offset)
             return dict(timezone=str(ZONE), days=results[start:start+7], more=len(results)>start+7,
@@ -321,7 +383,8 @@ def register(app, database, owner):
                 LEFT JOIN diarization_runs d ON d.id=(SELECT id FROM diarization_runs
                 WHERE recording_id=r.id ORDER BY created DESC LIMIT 1)
                 ORDER BY r.status='ready',r.created DESC""")
-            return dict(models=choices(db),recordings=[dict(r) for r in rows],
+            return dict(digests=[dict(r) for r in db.execute("SELECT * FROM digest_queue")],
+                models=choices(db),recordings=[dict(r) for r in rows],
                 conversations=[dict(r) for r in db.execute("""SELECT id,title,status,error,model FROM
                     conversations WHERE active=1 AND status!='ready' ORDER BY start DESC""")],
                 gateways=[dict(r) for r in db.execute("""SELECT k.name,g.updated,g.last_sync,g.battery,

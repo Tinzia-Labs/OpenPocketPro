@@ -205,6 +205,7 @@ async function refresh() {
     if (seq !== generation) return
     playlist = []
     $('chapter-actions').replaceChildren()
+    $('words').classList.remove('editing')
     $('name').textContent = r.name
     $('status').textContent = recorded(r) + ' · ' + recordingStatus(r)
     $('summary-mode').value = r.summary_mode || 'automatic'
@@ -523,6 +524,7 @@ async function timeline(seq) {
   lastTimeline = signature
   view('library')
   const list = $('list')
+  const opened = new Set([...list.querySelectorAll('details[open]')].map(n=>n.dataset.date))
   list.replaceChildren()
   $('timezone').textContent = result.timezone.replaceAll('_',' ')
   if (result.processing) list.append(button(result.processing+' recording(s) in processing · View queue',()=>{ location.hash='jobs' }))
@@ -530,7 +532,10 @@ async function timeline(seq) {
     const date = new Date(day.date+'T12:00:00')
     list.append(el('h2',date.toLocaleDateString([], {dateStyle:'full'}),'day-heading'))
     const digest = el('details',null,'digest')
+    digest.dataset.date = day.date
+    digest.open = opened.has(day.date)
     digest.append(el('summary','Daily digest · '+day.digest.length+' summarized'))
+    if (day.overview) digest.append(el('p',day.overview))
     if (day.pending) digest.append(el('p',day.pending+' awaiting summaries'))
     for (const entry of day.digest) {
       const jump = button(entry.title,()=>openChapter(entry.id))
@@ -686,6 +691,7 @@ async function dashboard(seq,poll=false) {
   const queue=$('queue')
   const active=data.recordings.filter(r=>!['ready','failed'].includes(r.status)).length
   queue.replaceChildren(el('h2','Queue · '+ active +' recordings · '+data.conversations.length+' summaries'))
+  for (const d of data.digests || []) queue.append(el('p',d.day+' · Daily digest · '+(d.error ? d.error+' · retry scheduled' : 'Pending')))
   for(const c of data.conversations) {
     const card=el('div',null,'job')
     card.append(button(c.title,()=>openChapter(c.id)),el('p',[c.model,c.status,c.error].filter(Boolean).join(' · ')))

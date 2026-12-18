@@ -42,6 +42,12 @@ Ollama or another local server must support POST /v1/chat/completions.
 Defaults use loopback. There is no automatic fallback to a hosted provider.
 Changing either URL changes who receives the audio or transcript.
 
+For Ollama's native chat API, set `LLM_API_STYLE=ollama`, set `LLM_BASE_URL`
+to the Ollama origin without `/v1`, and set `LLM_MODEL` to an installed model.
+This mode disables Qwen thinking and caps generated output so summaries are
+returned in the `content` field. Other OpenAI-compatible providers use the
+default `LLM_API_STYLE=openai` behavior.
+
 ```sh
 docker compose -p openpocketpro up -d --build
 curl -f http://127.0.0.1:8266/healthz

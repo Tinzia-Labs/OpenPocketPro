@@ -68,12 +68,30 @@ async def transcribe(item):
 
 
 async def summarize(transcript):
+    messages = [{"role": "system", "content": PROMPT},
+                {"role": "user", "content": transcript}]
+    if os.getenv("LLM_API_STYLE", "openai").lower() == "ollama":
+        # Qwen3.5 can spend the OpenAI-compatible endpoint's output budget on
+        # hidden reasoning, leaving message.content empty. Ollama's native API
+        # lets us turn thinking off and cap the generated summary explicitly.
+        base = os.getenv("LLM_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+        key = os.getenv("LLM_API_KEY")
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        async with httpx.AsyncClient(timeout=1800, trust_env=False,
+                                     follow_redirects=False) as api:
+            response = await api.post(base + "/api/chat", headers=headers, json={
+                "model": os.getenv("LLM_MODEL", "qwen3:14b"),
+                "stream": False,
+                "think": False,
+                "options": {"temperature": 0.1, "num_predict": 1400},
+                "messages": messages})
+        return response.raise_for_status().json()["message"]["content"].strip()
+
     async with endpoint("LLM") as api:
         response = await api.post("chat/completions", json={
             "model": os.getenv("LLM_MODEL", "qwen3:14b"),
             "temperature": 0.1,
-            "messages": [{"role": "system", "content": PROMPT},
-                         {"role": "user", "content": transcript}]})
+            "messages": messages})
         return response.raise_for_status().json()["choices"][0]["message"]["content"].strip()
 
 

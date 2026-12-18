@@ -377,6 +377,10 @@ async def lifespan(app):
         db.execute("""CREATE TABLE IF NOT EXISTS upload_keys (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
             prefix TEXT NOT NULL, created REAL NOT NULL, revoked REAL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS gateway_reports (
+            upload_key_id TEXT PRIMARY KEY REFERENCES upload_keys(id), status TEXT NOT NULL,
+            last_sync REAL, failures INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+            updated REAL NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS processing_runs (
             id TEXT PRIMARY KEY, recording_id TEXT NOT NULL, parent_run_id TEXT,
             source_transcription_run_id TEXT, created REAL NOT NULL, completed REAL,
@@ -518,7 +522,38 @@ def account():
         user = db.execute("SELECT username FROM users WHERE id=1").fetchone()
         keys = [dict(row) for row in db.execute("""SELECT id,name,prefix,created,revoked
             FROM upload_keys ORDER BY created DESC""")]
-    return {"username": user["username"], "upload_keys": keys}
+        reports = [dict(row) for row in db.execute("""SELECT r.upload_key_id,r.status,r.last_sync,
+            r.failures,r.last_error,r.updated,k.name FROM gateway_reports r
+            JOIN upload_keys k ON k.id=r.upload_key_id ORDER BY r.updated DESC""")]
+    return {"username": user["username"], "upload_keys": keys, "gateway_reports": reports}
+
+
+@app.post("/api/gateway/status")
+async def gateway_status(request: Request):
+    supplied = request.headers.get("authorization", "")
+    token = supplied[7:] if supplied.startswith("Bearer ") else ""
+    data = await request.json()
+    status = data.get("status")
+    failures = data.get("failures", 0)
+    last_sync = data.get("last_sync")
+    last_error = data.get("last_error")
+    if status not in {"running", "idle", "error"} or not isinstance(failures, int) or not 0 <= failures <= 100000000:
+        raise HTTPException(400, "Invalid gateway status")
+    if last_sync is not None and (not isinstance(last_sync, (float, int)) or last_sync < 0):
+        raise HTTPException(400, "Invalid last synchronization time")
+    if last_error is not None and (not isinstance(last_error, str) or
+                                   not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,60}", last_error)):
+        raise HTTPException(400, "Invalid gateway error")
+    with database() as db:
+        key = db.execute("SELECT id FROM upload_keys WHERE token_hash=? AND revoked IS NULL",
+                         (digest(token),)).fetchone() if token else None
+        if not key:
+            raise HTTPException(401)
+        db.execute("""INSERT INTO gateway_reports(upload_key_id,status,last_sync,failures,last_error,updated)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(upload_key_id) DO UPDATE SET status=excluded.status,
+            last_sync=excluded.last_sync,failures=excluded.failures,last_error=excluded.last_error,
+            updated=excluded.updated""", (key["id"], status, last_sync, failures, last_error, time.time()))
+    return {"ok": True}
 
 
 @app.post("/api/account/password", dependencies=[Depends(owner)])

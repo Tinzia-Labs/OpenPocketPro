@@ -56,6 +56,13 @@ def check():
         assert c.post("/api/logout", headers={"X-Pocket":"1"}).is_success
         assert c.post("/api/session", json={"username":"Admin", "password":"test-password-123",
                                              "remember":True}).is_success
+        report = c.post("/api/gateway/status", headers={
+            "Authorization": "Bearer " + os.environ["POCKET_UPLOAD_KEY"]},
+            json={"status": "running", "last_sync": 1774660000, "failures": 1,
+                  "last_error": "TimeoutError"})
+        assert report.is_success
+        account = c.get("/api/account").json()
+        assert account["gateway_reports"][0]["last_error"] == "TimeoutError"
         cookie = c.cookies.get("__Host-pocket")
         assert cookie
         assert len(c.get(base).json()) == 1

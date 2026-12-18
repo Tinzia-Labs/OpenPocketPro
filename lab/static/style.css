@@ -18,6 +18,7 @@ input,audio,form button{width:100%;margin-bottom:16px}
 #message:empty{display:none}
 #message{background:#ffebc8;padding:10px;border-radius:10px}
 #list button{width:100%;margin-bottom:10px;text-align:left;padding:17px;overflow-wrap:anywhere}
+.day-heading{position:sticky;top:0;padding:8px 4px;background:#f6f7f1;color:#496366;font-size:14px;z-index:1}
 #list span{display:block;font-weight:400;color:#496366;font-size:13px;margin-top:5px}
 #list b{color:#116556}
 #status,p{color:#496366}

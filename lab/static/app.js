@@ -149,7 +149,16 @@ async function refresh() {
   if (seq !== generation) return
   view('library')
   $('list').replaceChildren()
+  let currentDay = ''
   for (const r of rows) {
+    const day = r.captured ? r.captured.slice(0,10) : new Date(r.created*1000).toLocaleDateString()
+    if (day !== currentDay) {
+      currentDay = day
+      const heading = document.createElement('h2')
+      heading.className = 'day-heading'
+      heading.textContent = r.captured ? new Date(day + 'T00:00:00').toLocaleDateString() : day
+      $('list').append(heading)
+    }
     const button = document.createElement('button')
     const info = document.createElement('span')
     const tag = document.createElement('b')
@@ -206,6 +215,8 @@ async function openSettings() {
   const data = await api('/api/account')
   $('account-name').textContent = 'Signed in as ' + data.username
   $('upload-keys').replaceChildren()
+  $('gateway-status').replaceChildren()
+  const reports = new Map((data.gateway_reports || []).map(report => [report.upload_key_id, report]))
   for (const k of data.upload_keys) {
     const row = document.createElement('div')
     row.className = 'key-row'
@@ -234,6 +245,17 @@ async function openSettings() {
       row.append(regenerate, revoke)
     }
     $('upload-keys').append(row)
+    const report = reports.get(k.id)
+    const heartbeat = document.createElement('p')
+    if (!report) heartbeat.textContent = k.name + ' · waiting for the gateway to report in'
+    else {
+      const age = Date.now()/1000 - report.updated
+      const state = age > 120 ? 'Offline · last seen ' + new Date(report.updated*1000).toLocaleString() : 'Online'
+      const lastSync = report.last_sync ? new Date(report.last_sync*1000).toLocaleString() : 'No completed upload yet'
+      heartbeat.textContent = `${k.name} · ${state} · Last sync: ${lastSync} · Failures: ${report.failures}` +
+        (report.last_error ? ' · Last error: ' + report.last_error : '')
+    }
+    $('gateway-status').append(heartbeat)
   }
   view('settings')
 }

@@ -56,6 +56,7 @@ async def watch_loop(
     presence_check: Callable[[str], Awaitable[bool]] | None = None,
     max_iterations: int | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    on_error: Callable[[Exception], Awaitable[None]] | None = None,
 ) -> WatchStats:
     """Poll for the device and run `sync_once` whenever it is present.
 
@@ -87,6 +88,8 @@ async def watch_loop(
                     console.print("[dim]Nothing new.[/dim]")
             except Exception as e:
                 stats.failures += 1
+                if on_error:
+                    await on_error(e)
                 console.print(f"[yellow]Sync failed: {e}[/yellow]")
             # Clear the backoff so the next miss starts from the base
             # interval again rather than from wherever it had grown to.

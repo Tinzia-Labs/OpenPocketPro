@@ -1542,14 +1542,17 @@ def watch(ctx, address: str | None, session_key: str | None, interval: float,
     async def _run():
         if not upload:
             return await watch_loop(address, _sync_once, poll_interval=interval)
-        from pocket_libre.gateway import forward, settings
+        from pocket_libre.gateway import forward, record_failure, settings
 
         try:
             endpoint, token = settings()
         except ValueError as exc:
             raise click.ClickException(str(exc)) from exc
+        async def report_failure(exc: Exception) -> None:
+            await asyncio.to_thread(record_failure, out_root, exc)
+
         stats, _ = await asyncio.gather(
-            watch_loop(address, _sync_once, poll_interval=interval),
+            watch_loop(address, _sync_once, poll_interval=interval, on_error=report_failure),
             forward(out_root, endpoint, token),
         )
         return stats

@@ -1,0 +1,22 @@
+services:
+  speaker-diarization:
+    build:
+      context: .
+      dockerfile: Dockerfile.speakers
+    container_name: pocket-speakers
+    restart: unless-stopped
+    env_file:
+      - /opt/openpocket-diarization/diarization.env
+    environment:
+      SPEAKER_MODEL_DIR: /models/ecapa-voxceleb
+    volumes:
+      - /opt/openpocket-diarization/models:/models
+    ports:
+      - "192.168.1.43:8002:8002"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

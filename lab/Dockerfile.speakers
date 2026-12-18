@@ -1,0 +1,11 @@
+FROM pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir \
+    speechbrain==1.0.3 huggingface_hub==0.23.5 fastapi==0.141.1 uvicorn==0.52.1 python-multipart==0.0.20 \
+    scipy==1.15.3 scikit-learn==1.6.1 soundfile==0.13.1
+WORKDIR /service
+COPY speaker_service.py /service/speaker_service.py
+EXPOSE 8002
+CMD ["uvicorn", "speaker_service:app", "--host", "0.0.0.0", "--port", "8002", "--workers", "1", "--no-access-log"]

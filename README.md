@@ -171,6 +171,14 @@ transfer remains unimplemented.
   existing generated results. Original audio is retained.
 - The model receives the whole transcript. Check its context window and verify
   decisions against the recording. No speaker attribution in the lab app yet.
+- An isolated ECAPA-TDNN service is deployed on CT143 at its private port 8002.
+  It runs in a separate CUDA container from Whisper and Ollama. Use
+  `python -m lab.benchmark_speakers <recording_sha256>` on Tuna to sweep
+  clustering thresholds; only aggregate metrics are written to the protected
+  benchmark directory. Speaker labels are experimental: short turns are left
+  unidentified, and accuracy requires manually labeled reference speakers.
+  The PWA does not yet store or expose diarization results, voice embeddings,
+  People profiles or persistent identity matches.
 - Use encrypted storage. Back up the entire pocket-data volume with the app
   stopped, including library.sqlite3 and the audio files. Keep independent
   backups of device downloads. No automatic deletion or storage quota.

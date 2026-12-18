@@ -36,8 +36,8 @@ class MockAI(BaseHTTPRequestHandler):
                 "processing_seconds": 0.01, "gpu_name": "mock-local-gpu", "gpu_memory_mib": 1}
         else:
             assert self.path == "/v1/chat/completions"
-            assert b"zebra" in body
-            summary = {"conversation_title": "", "conversation_type": "business",
+            assert b"zebra" in body or b"Review requested." in body
+            summary = {"conversation_title": "Zebra review", "conversation_type": "business",
                        "summary": "Review requested.", "important_facts": [],
                        "decisions": [], "commitments": [], "action_items": [],
                        "dates_and_deadlines": [], "open_questions": []}
@@ -55,6 +55,8 @@ def check():
     audio = b"ID3" + bytes(500)
     base = "/api/recordings"
     with TestClient(app, base_url="https://testserver") as c:
+        assert c.get("/api/timeline").status_code == 401
+        assert c.get("/api/processing").status_code == 401
         assert c.get(base).status_code == 401
         assert c.post(base, content=audio).status_code == 401
         assert c.post("/api/gateway/status").status_code == 401
@@ -108,6 +110,10 @@ def check():
             "speaker_id":"SPEAKER_00", "name":"Mike"}, headers={"X-Pocket":"1"})
         assert assigned.is_success and assigned.json().get("voice_sample_enrolled"), assigned.text
         mike = c.get("/api/people").json()[0]
+        assert c.get("/api/timeline?q=MIKE").json()["days"][0]["items"][0]["people"]==["Mike"]
+        rerun = c.post(url + "/diarize",headers={"X-Pocket":"1"}).json()
+        assert c.get(url).json()["speaker_groups"][0]["person"]["id"]==mike["id"]
+        run_id=rerun["id"]
         assert mike["name"] == "Mike" and mike["sample_count"] == 1
         with database() as db:
             db.execute("""INSERT INTO speaker_assignments
@@ -142,9 +148,27 @@ def check():
         sample_id = c.get("/api/people").json()[0]["samples"][0]["id"]
         assert c.post(f"/api/people/samples/{sample_id}/split", headers={"X-Pocket":"1"}).is_success
         assert c.get("/api/people").json()[0]["sample_count"] == 0
+        assert c.get(url).json()["speaker_groups"][0]["person"] is None
         rerun = c.post(url + "/diarize", headers={"X-Pocket":"1"})
         assert rerun.is_success and rerun.json()["model_id"] == "nvidia/sortformer-test"
-        assert len(c.get(url + "/diarization").json()) == 2
+        assert len(c.get(url + "/diarization").json()) == 3
+        with database() as db:
+            db.execute("""INSERT INTO recordings(id,name,created,captured,transcript,latest_run_id,status)
+                VALUES ('extra','extra.mp3',1,'2026-03-28T00:19:21','zebra','extra','ready')""")
+            db.execute("""INSERT INTO transcript_segments(run_id,ordinal,start,end,text) VALUES
+                ('extra',0,0,2,'zebra'),('extra',1,200,201,'zebra'),('extra',2,86400,86401,'zebra')""")
+        def days():
+            return c.get("/api/timeline?q=zebra").json()["days"]
+        assert len(days())==2
+        a,b=days()[1]["items"]
+        chapter="/api/conversations/"+a["id"]
+        assert len(c.get(chapter).json()["parts"])==2
+        assert c.post(chapter+"/edit?action=split&index=1",headers={"X-Pocket":"1"}).is_success
+        a,b,_=days()[1]["items"]
+        assert c.post("/api/conversations/"+b["id"]+"/edit?action=merge&previous="+a["id"],
+                      headers={"X-Pocket":"1"}).is_success
+        assert len(days()[1]["items"])==2
+        assert c.get(url+"/audio").content==audio
         assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
         assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success

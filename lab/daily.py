@@ -39,7 +39,8 @@ def migrate(db):
         UPDATE conversations SET status='queued' WHERE status='running';
         UPDATE diarization_runs SET status='failed',error='Interrupted' WHERE status='running';
     """)
-    for table, columns in [("gateway_reports", {"battery":"INTEGER", "pending":"INTEGER",
+    for table, columns in [("speaker_assignments", {"sample_id":"TEXT"}),
+                           ("gateway_reports", {"battery":"INTEGER", "pending":"INTEGER",
                              "device_seen":"REAL", "transport":"TEXT"}),
                            ("recordings", {"job":"TEXT DEFAULT 'all'", "selected_stt":"TEXT",
                                             "selected_llm":"TEXT"})]:
@@ -47,6 +48,9 @@ def migrate(db):
         for column, kind in columns.items():
             if column not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    db.execute("""UPDATE speaker_assignments SET sample_id=(SELECT id FROM person_samples ps
+        WHERE ps.diarization_run_id=speaker_assignments.diarization_run_id AND
+        ps.speaker_id=speaker_assignments.speaker_id) WHERE sample_id IS NULL AND person_id IS NOT NULL""")
     for table in ("recordings", "speaker_assignments", "people", "boundaries", "diarization_runs"):
         for event in ("INSERT","UPDATE","DELETE"):
             db.execute(f"""CREATE TRIGGER IF NOT EXISTS dirty_{table}_{event} AFTER {event} ON {table}
@@ -164,7 +168,13 @@ async def process(database, summarize):
             raise ValueError("Invalid summary")
         title = data.get("conversation_title")
         if not isinstance(title,str) or not title.strip():
-            title = row["title"]
+            try:
+                title = json.loads(await summarize(data["summary"],model=row["model"],title_only=True))["summary"]
+            except Exception:
+                title = ""
+            if not title.strip() or len(title.split())>15:
+                title = " ".join(data["summary"].split()[:9]) or "Unclear speech"
+        data["conversation_title"] = title.strip()[:120]
         for field,items in list(data.items()):
             if isinstance(items,list):
                 data[field] = [item for item in items if isinstance(item,dict)
@@ -189,7 +199,7 @@ def carry_reviews(db, recording, new_run):
                            ORDER BY created DESC LIMIT 1""",(recording,)).fetchone()
     if not prior:
         return
-    old = list(db.execute("""SELECT t.start,t.end,t.speaker_id,a.person_id,a.dismissed_person_ids_json
+    old = list(db.execute("""SELECT t.start,t.end,t.speaker_id,a.person_id,a.dismissed_person_ids_json,a.sample_id
         FROM diarization_turns t JOIN speaker_assignments a USING(diarization_run_id,speaker_id)
         WHERE t.diarization_run_id=? AND t.overlap=0""",(prior[0],)))
     groups = defaultdict(list)
@@ -199,20 +209,22 @@ def carry_reviews(db, recording, new_run):
     for speaker, spans in groups.items():
         matched = defaultdict(float)
         dismissed = set()
+        samples = set()
         for start,end in spans:
-            for left,right,_,person,excluded in old:
+            for left,right,_,person,excluded,sample in old:
                 extent = min(end,right)-max(start,left)
                 if extent > 0:
                     matched[person] += extent
+                    samples.add(sample)
                     dismissed.update(json.loads(excluded))
         if not matched:
             continue
         who = max(matched,key=matched.get)
         if len(matched)>1 or matched[who] < .85 * sum(end-start for start,end in spans):
             who = None
-        db.execute("""UPDATE speaker_assignments SET person_id=?,dismissed_person_ids_json=?
+        db.execute("""UPDATE speaker_assignments SET person_id=?,sample_id=?,dismissed_person_ids_json=?
                       WHERE diarization_run_id=? AND speaker_id=?""",
-                   (who,json.dumps(sorted(dismissed)),new_run,speaker))
+                   (who,next(iter(samples)) if who and len(samples)==1 else None,json.dumps(sorted(dismissed)),new_run,speaker))
 
 
 def choices(db):
@@ -350,4 +362,3 @@ def align(db, recording, source):
                if lengths[s]>=min(.12,max(.04,(end-start)*.1))]
         db.execute("""UPDATE transcript_segments SET speaker_id=?,speaker_ids_json=?
                       WHERE run_id=? AND ordinal=?""",(ids[0] if ids else None,json.dumps(ids),source,ordinal))
-

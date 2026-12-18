@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#102d31">
 <title>OpenPocketPro</title>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -12,8 +12,19 @@
 </head>
 <body>
 <header><img src="/icon.svg" width="40" height="40" alt="">OpenPocketPro <small>BETA</small>
-<button id="people-link" hidden>People</button><button id="settings-link" hidden>Account</button><button id="lock" hidden>Log out</button></header>
+<button id="lock" hidden>Log out</button></header>
+<nav hidden id="tabs" aria-label="Main">
+<button id="home-link">Timeline</button><button id="people-link">People</button>
+<button id="jobs-link">Processing</button><button id="settings-link">Account</button></nav>
 <main>
+<section hidden id="jobs">
+<h1>Processing</h1>
+<div id="devices"></div>
+<h2>Local models</h2>
+<form id="models"><label>Transcription<select id="stt"></select></label>
+<label>Summary<select id="llm"></select></label><button class="primary">Save model choices</button></form>
+<div id="queue"></div>
+</section>
 <p id="message" role="status"></p>
 <form hidden id="setup">
 <h1>Create administrator</h1>
@@ -31,7 +42,7 @@
 <button class="primary">Sign in</button>
 </form>
 <section hidden id="settings">
-<div class="row"><button id="settings-back">‹ Library</button><h1>Account</h1></div>
+<div class="row"><button id="settings-back">‹ Timeline</button><h1>Account</h1></div>
 <p id="account-name"></p>
 <h2>Change password</h2>
 <form id="password-form"><input id="current-password" type="password" required autocomplete="current-password" placeholder="Current password"><input id="new-password" type="password" required minlength="12" autocomplete="new-password" placeholder="New password (12 characters minimum)"><button class="primary">Update password</button></form>
@@ -41,27 +52,28 @@
 <h2>Gateway status</h2><div id="gateway-status"></div>
 </section>
 <section hidden id="people">
-<div class="row"><button id="people-back">‹ Library</button><h1>People</h1></div>
+<div class="row"><button id="people-back">‹ Timeline</button><h1>People</h1></div>
 <p>Voice matches stay on this server. Suggestions need your confirmation; labels are never inferred from conversation topics.</p>
 <form id="person-form"><input id="person-name" required maxlength="80" placeholder="Add a person"><button class="primary">Add person</button></form>
 <div id="people-list"></div>
 </section>
 <section hidden id="library">
-<div class="row"><h1>Library</h1><button class="primary" id="add">+ Import</button></div>
+<div class="row"><h1>Timeline</h1><button class="primary" id="add">+ Import</button></div>
 <input id="file" type="file" accept=".mp3,.m4a,.wav,.webm,.mp4" hidden>
 <input type="search" id="search" placeholder="Search names, summaries and transcripts" aria-label="Search recordings">
-<div id="list"></div>
+<div class="muted" id="timezone"></div><div id="list"></div>
 <div class="row"><button id="prev">Newer</button><button id="next">Older</button></div>
 </section>
 <article hidden id="detail">
-<button id="back">‹ Library</button>
+<button id="back">‹ Timeline</button>
 <h1 id="name"></h1><p id="status"></p>
-<audio controls preload="metadata"></audio>
+<div class="player"><audio controls preload="metadata" playsinline></audio></div>
+<div id="chapter-actions" class="row"></div>
 <div class="row" id="actions"><label>Summary style <select id="summary-mode" aria-label="Summary style"><option value="automatic">Automatic</option><option value="personal">Personal</option><option value="business">Business</option><option value="meeting">Meeting</option><option value="detailed">Detailed</option></select></label><button id="summary">Redo summary</button><button id="full">Reprocess audio</button><button id="diarize">Diarize locally</button></div>
 <p id="diarization-status" class="muted"></p>
 <h2>Summary</h2><div id="notes"></div>
 <h2 id="speaker-heading" hidden>Speakers</h2><div id="speakers"></div>
-<h2>Transcript</h2><div id="words"></div>
+<h2>Transcript</h2><input id="find" type="search" placeholder="Find a phrase or speaker" aria-label="Search this transcript"><div id="words"></div>
 </article>
 </main>
 </body>

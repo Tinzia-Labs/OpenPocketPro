@@ -1,15 +1,16 @@
 const $ = id => document.getElementById(id)
 const base = '/api/recordings'
 const audio = document.querySelector('audio')
-let key = '', offset = 0, generation = 0, peopleOpen = false, speakerGroups = new Map(), pendingAudioSeek = null
+let key = '', offset = 0, generation = 0, speakerGroups = new Map(), pendingAudioSeek = null
 let transcriptSegmentNodes = []
 const error = e => { $('message').textContent = e.message }
 function view(page) {
-  for (const name of ['setup','login','library','detail','settings','people']) $(name).hidden = name !== page
+  for (const name of ['setup','login','library','detail','settings','people','jobs']) $(name).hidden = name !== page
   if (page !== 'settings') { $('new-key').hidden = true; $('new-key').textContent = '' }
-  $('lock').hidden = !['library','detail','settings','people'].includes(page)
-  $('settings-link').hidden = !['library','detail','people'].includes(page)
-  $('people-link').hidden = !['library','detail','settings','people'].includes(page)
+  $('tabs').hidden = $('lock').hidden = ['setup','login'].includes(page)
+  for (const [id,target] of Object.entries({home:'library',jobs:'jobs',people:'people',settings:'settings'}))
+    $(id+'-link').classList.toggle('active',target===page || (id==='home' && page==='detail'))
+  if (page !== 'detail') playlist = []
   if (page !== 'detail' && audio.hasAttribute('src')) {
     audio.removeAttribute('src')
     audio.load()
@@ -17,8 +18,11 @@ function view(page) {
   if (page === 'login') {
     generation++
     key = ''
+    pendingAudioSeek = null
+    speakerGroups.clear()
+    transcriptSegmentNodes = []
     $('search').value = ''
-    for (const field of ['list','words','notes','speakers','people-list','name','status']) $(field).replaceChildren()
+    for (const field of ['list','words','notes','speakers','people-list','queue','devices','chapter-actions','gateway-status','name','status']) $(field).replaceChildren()
   }
 }
 async function api(url, body, headers = {}) {
@@ -99,7 +103,7 @@ function renderSummary(value) {
         link.className = 'evidence-link'
         link.textContent = 'S' + number
         link.setAttribute('aria-label', 'Play supporting transcript segment ' + number)
-        link.onclick = () => { audio.currentTime = segment.start; audio.play() }
+        link.onclick = () => segment.play ? segment.play() : seek(segment.start)
         li.append(' ', link)
       }
       list.append(li)
@@ -192,9 +196,15 @@ async function changeSpeaker(group, person) {
 }
 async function refresh() {
   const seq = ++generation
+  if (location.hash==='#jobs') return dashboard(seq)
+  if (location.hash==='#people') return openPeople(seq)
+  if (location.hash==='#settings') return openSettings(seq)
+  if (/^#c-[a-f0-9]{32}$/.test(location.hash)) return chapter(location.hash.slice(3),seq)
   if (key) {
     const r = await api(base + '/' + key)
     if (seq !== generation) return
+    playlist = []
+    $('chapter-actions').replaceChildren()
     $('name').textContent = r.name
     $('status').textContent = recorded(r) + ' · ' + recordingStatus(r)
     $('summary-mode').value = r.summary_mode || 'automatic'
@@ -222,14 +232,7 @@ async function refresh() {
           labels.append(document.createTextNode(label), document.createTextNode(' · '))
         }
         if (labels.childNodes.length) { labels.lastChild.remove(); line.append(labels) }
-        if (r.diarization && r.diarization.status === 'ready') {
-          const speaker = document.createElement('small')
-          speaker.className = 'speaker-label'
-          const number = segment.speaker_id && Number(segment.speaker_id.match(/(\d+)$/)?.[1])
-          speaker.textContent = number === undefined || number === null ? 'Speaker unidentified · automatic labels' :
-            `Speaker ${number + 1} · automatic, unverified`
-          line.append(speaker)
-        }
+        if (!labels.childNodes.length && r.diarization) line.append(el('small','Unidentified'))
         if (segment.uncertain) {
           const flag = document.createElement('small')
           flag.textContent = 'Uncertain'
@@ -250,46 +253,21 @@ async function refresh() {
     else if (d.status === 'ready') {
       const m = d.metrics || {}
       $('diarization-status').textContent = `Experimental ${d.model_id || 'local speaker model'} · ` +
-        `${m.speakers ?? '?'} anonymous clusters · ${(m.processing_seconds || 0).toFixed(2)}s on ${m.gpu_name || 'local device'}. ` +
+        `${m.speakers ?? '?'} voice groups · ${(m.processing_seconds || 0).toFixed(2)}s on ${m.gpu_name || 'local device'}. ` +
         'Labels are unverified; short segments can remain unidentified.'
     } else $('diarization-status').textContent = `Speaker analysis ${d.status}` + (d.error ? ` · ${d.error}` : '')
     const url = base + '/' + key + '/audio'
     if (audio.getAttribute('src') !== url) audio.src = url
+    if (pendingAudioSeek?.id === key && audio.readyState) {
+      seek(pendingAudioSeek.start)
+      pendingAudioSeek = null
+    }
+    waiting = !['ready','failed'].includes(r.status)
     view('detail')
     return
   }
-  const rows = await api(base + '?' + new URLSearchParams({q:$('search').value, offset}))
-  if (seq !== generation) return
-  view('library')
-  $('list').replaceChildren()
-  let currentDay = ''
-  for (const r of rows) {
-    const day = r.captured ? r.captured.slice(0,10) : new Date(r.created*1000).toLocaleDateString()
-    if (day !== currentDay) {
-      currentDay = day
-      const heading = document.createElement('h2')
-      heading.className = 'day-heading'
-      heading.textContent = r.captured ? new Date(day + 'T00:00:00').toLocaleDateString() : day
-      $('list').append(heading)
-    }
-    const button = document.createElement('button')
-    const info = document.createElement('span')
-    const tag = document.createElement('b')
-    tag.textContent = recordingStatus(r)
-    info.append(recorded(r), '  ·  ', tag)
-    button.append(r.name, info)
-    button.onclick = () => { location.hash = r.id }
-    $('list').append(button)
-  }
-  if (!rows.length) $('list').textContent = offset || $('search').value ?
-    'No more results.' : 'Import a recording or sync your Pocket to get started.'
-  $('prev').hidden = !offset
-  $('next').hidden = rows.length < 50
+  await timeline(seq)
 }
-audio.addEventListener('timeupdate', () => {
-  const current = transcriptSegmentNodes.find(s => audio.currentTime >= s.start && audio.currentTime < s.end)
-  for (const s of transcriptSegmentNodes) s.node.classList.toggle('playing', s === current)
-})
 audio.addEventListener('loadedmetadata', () => {
   if (pendingAudioSeek && pendingAudioSeek.id === key) {
     audio.currentTime = pendingAudioSeek.start
@@ -297,12 +275,13 @@ audio.addEventListener('loadedmetadata', () => {
   }
 })
 function route() {
-  peopleOpen = false
+  waiting = false
+  $('find').value = ''
   key = /^#[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : ''
   $('message').textContent = ''
-  refresh().catch(error)
+  return refresh().catch(error)
 }
-window.onhashchange = route
+window.onhashchange = () => { window.scrollTo(0,0); route() }
 $('login').onsubmit = async e => {
   e.preventDefault()
   try {
@@ -329,11 +308,11 @@ $('lock').onclick = async () => {
     view('login')
   } catch(e) { error(e) }
 }
-$('settings-link').onclick = () => openSettings().catch(error)
-$('people-link').onclick = () => openPeople().catch(error)
-async function openPeople() {
-  peopleOpen = true
+$('settings-link').onclick = () => { location.hash='settings' }
+$('people-link').onclick = () => { location.hash='people' }
+async function openPeople(seq=++generation) {
   const people = await api('/api/people')
+  if (seq!==generation) return
   $('people-list').replaceChildren()
   if (!people.length) $('people-list').textContent = 'No identified people yet. Assign a name to a speaker in a recording.'
   for (const person of people) {
@@ -377,7 +356,6 @@ async function openPeople() {
         listen.textContent = 'Open sample'
         listen.onclick = () => {
           pendingAudioSeek = {id:sample.recording_id,start:sample.start}
-          peopleOpen = false
           location.hash = sample.recording_id
           if (key === sample.recording_id) route()
         }
@@ -397,15 +375,14 @@ async function openPeople() {
   }
   view('people')
 }
-$('people-back').onclick = () => { peopleOpen = false; view(key ? 'detail' : 'library'); refresh().catch(error) }
 $('person-form').onsubmit = async e => {
   e.preventDefault()
   try { await api('/api/people', {name:$('person-name').value.trim()}); $('person-name').value = ''; await openPeople() }
   catch(e) { error(e) }
 }
-$('settings-back').onclick = () => { location.hash = ''; view('library'); refresh().catch(error) }
-async function openSettings() {
+async function openSettings(seq=++generation) {
   const data = await api('/api/account')
+  if (seq!==generation) return
   $('account-name').textContent = 'Signed in as ' + data.username
   $('upload-keys').replaceChildren()
   $('gateway-status').replaceChildren()
@@ -501,10 +478,250 @@ $('diarize').onclick = async () => {
   catch(e) { error(e); $('diarize').disabled = false }
 }
 setInterval(() => {
-  if (!document.hidden && $('login').hidden && !peopleOpen) refresh().catch(error)
+  if (document.hidden || !$('login').hidden || !$('setup').hidden) return
+  if (!$('jobs').hidden && !$('models').contains(document.activeElement)) dashboard(++generation,true).catch(error)
+  else if (waiting || !$('library').hidden) refresh().catch(error)
 }, 6000)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(error)
 fetch('/api/setup/status').then(r=>r.json()).then(s=>{
   if (s.required) view('setup')
   else { view('login'); route() }
 }).catch(error)
+
+let waiting = false, playlist = [], clip = 0, lastTimeline = ''
+function el(tag, text, cls) {
+  const node = document.createElement(tag)
+  if (text != null) node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+function button(label, handler, cls) {
+  const node = el('button',label,cls)
+  node.onclick = async () => { try { await handler() } catch(e) { error(e) } }
+  return node
+}
+function home() {
+  if (!location.hash) route()
+  else location.hash = ''
+}
+$('home-link').onclick = $('settings-back').onclick = $('people-back').onclick = home
+$('jobs-link').onclick = () => { location.hash='jobs' }
+const openChapter = id => { location.hash = 'c-'+id }
+const clock = iso => new Date(iso.slice(0,19)).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
+const conversationAPI = '/api/conversations/'
+async function edit(id, options) {
+  const url = conversationAPI+id+'/edit?'+new URLSearchParams(options)
+  await api(url,'')
+  if (options.action==='summary') await route()
+  else home()
+}
+async function timeline(seq) {
+  const result = await api('/api/timeline?'+new URLSearchParams({q:$('search').value,offset}))
+  if (seq!==generation) return
+  const signature = JSON.stringify([result,$('search').value,offset])
+  if (!$('library').hidden && signature===lastTimeline) return
+  lastTimeline = signature
+  view('library')
+  const list = $('list')
+  list.replaceChildren()
+  $('timezone').textContent = result.timezone.replaceAll('_',' ')
+  if (result.processing) list.append(button(result.processing+' recording(s) in processing · View queue',()=>{ location.hash='jobs' }))
+  for (const day of result.days) {
+    const date = new Date(day.date+'T12:00:00')
+    list.append(el('h2',date.toLocaleDateString([], {dateStyle:'full'}),'day-heading'))
+    const digest = el('details',null,'digest')
+    digest.append(el('summary','Daily digest · '+day.digest.length+' summarized'))
+    if (day.pending) digest.append(el('p',day.pending+' awaiting summaries'))
+    for (const entry of day.digest) {
+      const jump = button(entry.title,()=>openChapter(entry.id))
+      jump.append(el('span',entry.text))
+      digest.append(jump)
+    }
+    for (const field of ['decisions','commitments','action_items']) {
+      const seen = new Set()
+      for (const action of day.actions.filter(a=>a.kind===field)) {
+        const label = [action.text,action.owner,action.due].filter(Boolean).join(' · ')
+        if (seen.has(label)) continue
+        if (!seen.size) digest.append(el('h3',({decisions:'Decisions',commitments:'Commitments',action_items:'Action items'})[field]))
+        seen.add(label)
+        digest.append(button(label,()=>openChapter(action.id)))
+      }
+    }
+    list.append(digest)
+    for (const item of day.items) {
+      const card = el('div',null,'conversation-card')
+      const link = button('',()=>openChapter(item.id))
+      link.append(el('b',clock(item.start)), el('strong',item.title))
+      if (item.people.length) link.append(el('span',item.people.join(' · '),'names'))
+      link.append(el('span',item.status==='ready' ? item.summary : 'Summary '+item.status,'preview'))
+      card.append(link)
+      if (item.previous && !$('search').value) card.append(button('Merge with previous',async()=>{
+        if (confirm('Join these conversations and regenerate their summary?'))
+          await edit(item.id,{action:'merge',previous:item.previous})
+      },'merge'))
+      list.append(card)
+    }
+  }
+  if (!result.days.length) list.append(el('p',$('search').value ? 'No matching conversations.' : 'Conversations appear here after transcription.'))
+  $('prev').hidden = !offset
+  $('next').hidden = !result.more
+}
+$('prev').onclick = () => { offset=Math.max(0,offset-7); route() }
+$('next').onclick = () => { offset+=7; route() }
+function seek(at) {
+  audio.currentTime=at
+  audio.play().catch(error)
+}
+function playClip(index,at,autoplay=true) {
+  clip=index
+  const item=playlist[index]
+  const src=base+'/'+item.id+'/audio'
+  if (audio.getAttribute('src')!==src) audio.src=src
+  audio.currentTime = at ?? item.start
+  if (autoplay) audio.play().catch(error)
+}
+function advance() {
+  if (clip+1<playlist.length) playClip(clip+1)
+  else { audio.pause(); playClip(0,undefined,false) }
+}
+audio.addEventListener('ended',()=>{ if (playlist.length) advance() })
+audio.addEventListener('timeupdate',()=>{
+  const item=playlist[clip]
+  if (item && !audio.paused && item.end!=null && audio.currentTime>=item.end) return advance()
+  for (const s of transcriptSegmentNodes)
+    s.node.classList.toggle('playing',(!item || s.clip===clip) && audio.currentTime>=s.start && (s.end==null || audio.currentTime<s.end))
+})
+$('find').oninput=()=>{
+  const q=$('find').value.trim().toLocaleLowerCase()
+  for (const s of transcriptSegmentNodes) s.node.hidden=!s.node.textContent.toLocaleLowerCase().includes(q)
+}
+async function chapter(id,seq) {
+  const c = await api(conversationAPI+id)
+  if (seq!==generation) return
+  const continuing = $('detail').dataset.cid===id && !$('detail').hidden && playlist.length
+  waiting = ['running','queued'].includes(c.status)
+  $('detail').dataset.cid=id
+  $('name').textContent=c.title
+  $('status').textContent=c.day+' · '+clock(c.start)+' · Summary '+c.status+(c.error?' · '+c.error:'')
+  $('actions').hidden=$('speaker-heading').hidden=true
+  $('speakers').replaceChildren()
+  $('diarization-status').textContent=''
+  $('words').replaceChildren()
+  transcriptSegmentNodes=[]
+  playlist=[]
+  const controls=$('chapter-actions')
+  controls.replaceChildren()
+  const split=button('Split conversation',()=>{
+    $('words').classList.toggle('editing')
+    split.textContent=$('words').classList.contains('editing')?'Cancel split':'Split conversation'
+    $('words').scrollIntoView({block:'start'})
+  })
+  $('words').classList.remove('editing')
+  if (c.parts.length>1) controls.append(split)
+  if (!waiting) controls.append(button('Redo summary',()=>edit(id,{action:'summary'})))
+  const files=new Set()
+  c.parts.forEach((p,index)=>{
+    if (!files.has(p.recording)) {
+      files.add(p.recording)
+      controls.append(button('Audio & speakers · '+files.size,()=>{
+        pendingAudioSeek={id:p.recording,start:p.start}
+        location.hash=p.recording
+      }))
+    }
+    let part=playlist.at(-1)
+    if (part?.id!==p.recording) {
+      part={id:p.recording,start:p.start,end:p.end}
+      playlist.push(part)
+    }
+    part.end=p.end
+    const track=playlist.length-1
+    const play=()=>playClip(track,p.start)
+    const line=el('div',null,'transcript-segment'+(p.uncertain?' uncertain':''))
+    const who=p.speakers.join(' · ') || 'Unidentified'
+    line.append(button(audioClock(p.start),play,'segment-time'),el('span',p.text),
+      button(who,()=>{ pendingAudioSeek={id:p.recording,start:p.start}; location.hash=p.recording },'speaker-jump'))
+    if(p.uncertain) line.append(el('small','Uncertain'))
+    if(index) line.append(button('Split before this line',async()=>{
+      if(confirm('Start a new conversation at this line?')) await edit(id,{action:'split',index})
+    },'split'))
+    $('words').append(line)
+    transcriptSegmentNodes.push({node:line,start:p.start,end:p.end,clip:track,play})
+  })
+  $('find').oninput()
+  renderSummary(c.summary.summary ? JSON.stringify(c.summary) : 'Summary '+c.status)
+  view('detail')
+  if (!continuing) playClip(0,undefined,false)
+}
+
+
+async function dashboard(seq,poll=false) {
+  const data=await api('/api/processing')
+  if (seq!==generation) return
+  view('jobs')
+  if (!poll) for (const kind of ['stt','llm']) {
+    $(kind).replaceChildren(...data.models[kind+'_choices'].map(v=>new Option(v,v)))
+    $(kind).value=data.models[kind]
+  }
+  const devices=$('devices')
+  devices.replaceChildren(el('h2','Gateways'))
+  if (!data.gateways.length) devices.append(el('p','Create an upload key in Account to connect a gateway.'))
+  for (const g of data.gateways) {
+    const state=!g.updated ? 'Awaiting connection' : Date.now()/1000-g.updated>120 ? 'Offline' : g.status==='error'?'Error':'Online'
+    const card=el('section',null,'job')
+    card.append(el('strong',g.name+' · '+state))
+    if(g.updated) {
+      const stamp=t=>new Date(t*1000).toLocaleString()
+      card.append(el('p',[
+        g.device_seen && 'Pocket last seen '+stamp(g.device_seen),
+        g.battery!=null && 'Battery '+g.battery+'%',
+        g.transport,
+        g.pending!=null && g.pending+' pending',
+        g.last_sync ? 'Last upload '+stamp(g.last_sync) : 'No successful upload yet',
+        g.failures>0 && g.failures+' failures',
+        g.last_error && 'Last error '+g.last_error
+      ].filter(Boolean).join(' · ')))
+    }
+    devices.append(card)
+  }
+  const queue=$('queue')
+  const active=data.recordings.filter(r=>!['ready','failed'].includes(r.status)).length
+  queue.replaceChildren(el('h2','Queue · '+ active +' recordings · '+data.conversations.length+' summaries'))
+  for(const c of data.conversations) {
+    const card=el('div',null,'job')
+    card.append(button(c.title,()=>openChapter(c.id)),el('p',[c.model,c.status,c.error].filter(Boolean).join(' · ')))
+    if(c.status==='failed') card.append(button('Retry summary',()=>edit(c.id,{action:'summary'})))
+    queue.append(card)
+  }
+  queue.append(el('h2','Original recordings'))
+  for (const r of data.recordings) {
+    const card=el('section',null,'job')
+    const metrics=JSON.parse(r.stt_metrics || '{}') || {}
+    card.append(button(r.name,()=>{location.hash=r.id},'file-link'),
+      el('p',[recordingStatus(r),r.audio_duration && audioClock(r.audio_duration),
+        r.speech_duration && audioClock(r.speech_duration)+' speech',r.stt_model,
+        metrics.processing_seconds && metrics.processing_seconds.toFixed(1)+'s transcription',
+        r.llm_model,r.diarizer,r.speakers && 'Speakers '+r.speakers,r.speaker_error,r.embedding_error].filter(Boolean).join(' · ')))
+    if(['ready','failed'].includes(r.status) && r.speakers!=='running') {
+      const group=el('div',null,'row')
+      for(const [label,action] of [['Transcript','transcript'],['Speakers','diarize'],['Summary','summary'],['All','full']]) {
+        group.append(button(label,async()=>{
+          if(!confirm('Rerun '+label.toLowerCase()+' for '+r.name+'?')) return
+          const path=action==='diarize'?'/diarize':'/retry?'+new URLSearchParams({
+            mode:r.summary_mode,full:action==='full',transcript_only:action==='transcript'})
+          const result=await api(base+'/'+r.id+path,'')
+          if(result.error) throw Error(result.error)
+          if (!$('jobs').hidden) await dashboard(++generation,true)
+        }))
+      }
+      card.append(el('strong','Reprocess'),group)
+    }
+    queue.append(card)
+  }
+}
+$('models').onsubmit=async e=>{
+  e.preventDefault()
+  try {
+    await api('/api/processing/models?'+new URLSearchParams({stt:$('stt').value,llm:$('llm').value}),'')
+    $('message').textContent='Saved for new recordings and reruns.'
+  } catch(e) { error(e) }
+}

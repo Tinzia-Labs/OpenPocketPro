@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102d31">
+<title>OpenPocketPro</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><img src="/icon.svg" width="40" height="40" alt="">OpenPocketPro <small>BETA</small>
+<button id="lock" hidden>Lock</button></header>
+<main>
+<p id="message" role="status"></p>
+<form hidden id="login">
+<h1>Your recordings</h1>
+<p>Unlock your private library with the owner key.</p>
+<input id="key" type="password" required autocomplete="current-password" aria-label="Owner key" placeholder="Owner key">
+<button class="primary">Unlock library</button>
+</form>
+<section hidden id="library">
+<div class="row"><h1>Library</h1><button class="primary" id="add">+ Import</button></div>
+<input id="file" type="file" accept=".mp3,.m4a,.wav,.webm,.mp4" hidden>
+<input type="search" id="search" placeholder="Search names, summaries and transcripts" aria-label="Search recordings">
+<div id="list"></div>
+<div class="row"><button id="prev">Newer</button><button id="next">Older</button></div>
+</section>
+<article hidden id="detail">
+<button id="back">‹ Library</button>
+<h1 id="name"></h1><p id="status"></p>
+<audio controls preload="metadata"></audio>
+<div class="row" id="actions"><button id="summary">Redo summary</button><button id="full">Reprocess audio</button></div>
+<h2>Summary</h2><div id="notes"></div>
+<h2>Transcript</h2><div id="words"></div>
+</article>
+</main>
+</body>
+</html>

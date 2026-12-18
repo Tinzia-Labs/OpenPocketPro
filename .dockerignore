@@ -1,0 +1,7 @@
+**
+!lab/
+!lab/*.py
+!lab/requirements.txt
+!lab/static/
+!lab/static/**
+lab/smoke.py

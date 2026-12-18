@@ -1501,9 +1501,10 @@ def process(ctx, input_path: str, whisper_model: str | None, style: str | None,
 @click.option("--output-dir", default=None, help="Where to save recordings.")
 @click.option("--process", "do_process", is_flag=True,
               help="Also transcribe and summarize each new recording.")
+@click.option("--upload", is_flag=True, help="Forward verified downloads in this output folder to OpenPocketPro.")
 @click.pass_context
 def watch(ctx, address: str | None, session_key: str | None, interval: float,
-          output_dir: str | None, do_process: bool):
+          output_dir: str | None, do_process: bool, upload: bool):
     """Watch for the device and sync new recordings automatically.
 
     \b
@@ -1538,8 +1539,23 @@ def watch(ctx, address: str | None, session_key: str | None, interval: float,
             anthropic_key=llm, hf_token=hf_token,
         )
 
+    async def _run():
+        if not upload:
+            return await watch_loop(address, _sync_once, poll_interval=interval)
+        from pocket_libre.gateway import forward, settings
+
+        try:
+            endpoint, token = settings()
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        stats, _ = await asyncio.gather(
+            watch_loop(address, _sync_once, poll_interval=interval),
+            forward(out_root, endpoint, token),
+        )
+        return stats
+
     try:
-        stats = asyncio.run(watch_loop(address, _sync_once, poll_interval=interval))
+        stats = asyncio.run(_run())
     except KeyboardInterrupt:
         console.print("\n[yellow]Stopped.[/yellow]")
         return

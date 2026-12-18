@@ -8,7 +8,6 @@ import subprocess
 import string
 import tempfile
 import time
-import traceback
 from pathlib import Path
 
 import numpy as np
@@ -231,7 +230,6 @@ async def diarize(file: UploadFile = File(...), authorization: str = Header(""),
             message = str(exc).replace("\n", " ")
             detail = message[:160] if len(message) < 180 and all(c in string.printable for c in message) else "details suppressed"
             log.error("Sortformer inference failed at %s (%s): %s", STAGE, type(exc).__name__, detail)
-            log.error("Sortformer traceback: %s", traceback.format_exc()[-1200:])
             raise HTTPException(500, f"Diarization failed: {type(exc).__name__}") from None
         finally:
             await file.close()

@@ -1536,7 +1536,7 @@ def watch(ctx, address: str | None, session_key: str | None, interval: float,
         return await sync_new_recordings(
             address=address, session_key=session_key, out_root=out_root,
             process=do_process, whisper_model=whisper_model, summary_style=style,
-            anthropic_key=llm, hf_token=hf_token,
+            anthropic_key=llm, hf_token=hf_token, gateway=upload,
         )
 
     async def _run():

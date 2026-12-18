@@ -9,17 +9,13 @@ LAUNCH_AGENTS="$HOME/Library/LaunchAgents"
 LOGS="$SUPPORT/logs"
 PLIST="$LAUNCH_AGENTS/$LABEL.plist"
 
-POCKET_BIN="$(command -v pocket-libre || true)"
-if [[ -z "$POCKET_BIN" ]]; then
-  echo "Install Pocket Libre 1.3.0 first and run this script from a shell where pocket-libre is on PATH." >&2
+umask 077
+if [[ "$(uname -s)" != Darwin ]]; then
+  echo "Run this installer on the paired Mac." >&2
   exit 1
 fi
 if [[ ! -f "$CONFIG" ]]; then
   echo "Existing Pocket pairing config was not found at $CONFIG. This installer will not reset or recreate pairing." >&2
-  exit 1
-fi
-if ! "$POCKET_BIN" watch --help 2>&1 | grep -q -- '--upload'; then
-  echo "The installed Pocket Libre does not support watch --upload. Update it before installing this gateway." >&2
   exit 1
 fi
 if ! command -v git >/dev/null; then
@@ -34,17 +30,42 @@ else
   git -C "$SOURCE" pull --ff-only origin main
 fi
 
-read -r -s -p "OpenPocketPro MacBook upload key: " UPLOAD_KEY
+RUNTIME="$SUPPORT/runtime/bin/python"
+if [[ ! -x "$RUNTIME" ]]; then
+  PYTHON_BIN=""
+  for candidate in python3 python3.14 python3.13 python3.12 python3.11 python3.10; do
+    if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3,10))' 2>/dev/null; then
+      PYTHON_BIN="$candidate"
+      break
+    fi
+  done
+  if [[ -z "$PYTHON_BIN" ]]; then
+    echo "Python 3.10 or later is required on the paired Mac." >&2
+    exit 1
+  fi
+  "$PYTHON_BIN" -m venv "$SUPPORT/runtime"
+fi
+"$RUNTIME" -m pip install --quiet 'bleak>=0.21' 'httpx>=0.27' rich tomli
+if ! "$RUNTIME" -m pip install --quiet pyobjc-framework-CoreWLAN; then
+  echo "CoreWLAN unavailable. Bluetooth fallback is enabled."
+fi
+PYTHONPATH="$SOURCE/src" "$RUNTIME" - <<'CHECK'
+from pocket_libre import commands, gateway, watch
+from pocket_libre.config import load_config, resolve_address, resolve_session_key
+config = load_config()
+if not resolve_address(config) or not resolve_session_key(config):
+    raise SystemExit("Existing Pocket Libre pairing is incomplete.")
+CHECK
+read -r -s -p "Upload key (press Return to reuse saved key): " UPLOAD_KEY
 echo
+if [[ -z "$UPLOAD_KEY" && -f "$SUPPORT/gateway.env" ]]; then
+  UPLOAD_KEY="$(sed -n 's/^POCKET_UPLOAD_KEY=//p' "$SUPPORT/gateway.env")"
+fi
 if [[ ! "$UPLOAD_KEY" =~ ^[a-fA-F0-9]{64}$ ]]; then
-  unset UPLOAD_KEY
-  echo "The upload key must be the 64-character key shown in Account settings." >&2
+  echo "Create an upload key in Account settings." >&2
   exit 1
 fi
-
-umask 077
-printf 'POCKET_SERVER=https://pocket.tinzia.com\nPOCKET_UPLOAD_KEY=%s\nPOCKET_LIBRE_BIN=%s\n' \
-  "$UPLOAD_KEY" "$POCKET_BIN" > "$SUPPORT/gateway.env"
+printf 'POCKET_SERVER=https://pocket.tinzia.com\nPOCKET_UPLOAD_KEY=%s\n' "$UPLOAD_KEY" > "$SUPPORT/gateway.env"
 unset UPLOAD_KEY
 cat > "$SUPPORT/run-gateway.sh" <<'RUN'
 #!/bin/bash
@@ -55,13 +76,13 @@ set -a
 . "$SUPPORT/gateway.env"
 set +a
 export PYTHONPATH="$SUPPORT/source/src${PYTHONPATH:+:$PYTHONPATH}"
-exec "$POCKET_LIBRE_BIN" watch --upload --interval 30
+exec "$SUPPORT/runtime/bin/python" -u -m pocket_libre.gateway
 RUN
 chmod 700 "$SUPPORT/run-gateway.sh"
 chmod 600 "$SUPPORT/gateway.env"
 
 export LABEL PLIST SUPPORT LOGS
-python3 - <<'PY'
+"$RUNTIME" - <<'PY'
 import os
 import plistlib
 from pathlib import Path
@@ -83,6 +104,6 @@ PY
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-launchctl kickstart -k "gui/$(id -u)/$LABEL"
+launchctl print "gui/$(id -u)/$LABEL" >/dev/null
 echo "Gateway installed. Pairing credentials were left in $CONFIG."
 echo "Logs: $LOGS/gateway.log and $LOGS/gateway-error.log"

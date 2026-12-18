@@ -613,7 +613,10 @@ class WifiSession:
                 pass
         self._raised = False
         if self._audio and self.cmd.connected:
-            await self.cmd.stop_audio_sink()
+            try:
+                await self.cmd.stop_audio_sink()
+            except Exception:
+                self.log("Could not stop the audio sink during cleanup.")
         self._audio = False
         if self._prepared:
             self._prepared = False

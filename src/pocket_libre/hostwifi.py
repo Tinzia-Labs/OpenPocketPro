@@ -377,3 +377,57 @@ def backend(kind: str, host: str, iface: str | None, log: Log) -> HostWifi:
     if cls is None:
         raise HostWifiError(f"Unknown WiFi backend {kind}")
     return cls(host, iface, log)
+
+class MacWifi(HostWifi):
+    """Associate through CoreWLAN. Keep the recorder password out of argv."""
+    name = "corewlan"
+
+    async def setup(self):
+        import CoreWLAN
+        self.radio = CoreWLAN.CWWiFiClient.sharedWiFiClient().interface()
+        if self.radio is None or not self.radio.powerOn():
+            raise HostWifiError("Wi-Fi unavailable")
+        self.iface = self.radio.interfaceName()
+        self.original = self.radio.ssid()
+        if not self.original or self.original.startswith(("-", "<")) or self.on_ap():
+            raise HostWifiError("Cannot safely restore the original network")
+
+    async def prepare(self, ssid, password):
+        if not ssid or ssid == self.original:
+            raise HostWifiError("Unexpected device network")
+        self.password = password
+        self.target = ssid
+
+    def associate(self, ssid):
+        from Foundation import NSData
+        encoded = ssid.encode("utf-8")
+        targets, err = self.radio.scanForNetworksWithSSID_error_(
+            NSData.dataWithBytes_length_(encoded,len(encoded)), None)
+        if err or not targets:
+            return False
+        for target in targets:
+            if target.ssid() == ssid:
+                ok, _ = self.radio.associateToNetwork_password_error_(target,self.password,None)
+                return bool(ok)
+        return False
+
+    async def join(self, ssid, deadline):
+        while time.monotonic()<deadline:
+            if await asyncio.to_thread(self.associate, ssid):
+                address = await self.wait_for_address(max(0,deadline-time.monotonic()))
+                return bool(address and self.radio.ssid()==ssid)
+            await asyncio.sleep(1)
+        return False
+
+    async def leave(self):
+        if self.radio.ssid()==self.target:
+            self.radio.disassociate()
+
+    async def restore(self):
+        self.password = None
+        if self.radio.ssid() not in (None,self.target):
+            return
+        await self.leave()
+        result = await run("/usr/sbin/networksetup","-setairportnetwork",self.iface,self.original)
+        if not result.ok:
+            raise HostWifiError("Rejoin your usual network")

@@ -114,6 +114,7 @@ async def sync_new_recordings(
     summary_style: str = "meeting",
     anthropic_key=None,  # an llm.LLM (or an Anthropic API key); None: no summaries
     hf_token: str | None = None,
+    gateway: bool = False,
 ) -> int:
     """Download every recording not already on disk. Returns the count."""
     from pocket_libre.commands import (
@@ -123,19 +124,58 @@ async def sync_new_recordings(
         save_recording,
     )
 
+    import os
+    import sys
+    import time
+    from pocket_libre.gateway import telemetry, record_failure
+    from pocket_libre.commands import mark_unverified, record_download
+
+    def pending(recs):
+        return [r for r in recs if needs_download(out_root / r.date / r.filename)]
+
+    synced = 0
     async with PocketCommander(address) as cmd:
         if not await cmd.authenticate(session_key):
             raise RuntimeError("Authentication failed.")
         all_recs = await cmd.list_all_recordings()
+        if gateway:
+            battery = None
+            try:
+                battery = await cmd.get_battery()
+            except Exception:
+                pass
+            telemetry(out_root, device_seen=time.time(), battery=battery)
+            if (pending(all_recs) and sys.platform == "darwin" and not process
+                    and os.getenv("POCKET_WIFI", "auto") == "auto"
+                    and battery is not None and 10 < battery <= 100):
+                from pocket_libre.wifi import (DEFAULT_HOST, FILES_PER_AP_SESSION, WifiSession,
+                                               files_per_ap_session, firmware_line)
+                from pocket_libre.hostwifi import MacWifi
+                try:
+                    firmware = await cmd.get_firmware()
+                    if firmware_line(firmware) in FILES_PER_AP_SESSION:
+                        host = MacWifi(DEFAULT_HOST,None,lambda *_: None)
+                        async with WifiSession(cmd,host,files_per_session=files_per_ap_session(firmware),
+                                               join_timeout=25,ready_timeout=35) as session:
+                            for rec in pending(all_recs):
+                                path = out_root / rec.date / rec.filename
+                                path.parent.mkdir(parents=True,exist_ok=True)
+                                mark_unverified(path)
+                                result = await session.download(rec,path)
+                                if result.size <= 0 or result.size != path.stat().st_size:
+                                    raise ValueError("Incomplete Wi-Fi transfer")
+                                with path.open("rb") as stream:
+                                    header = stream.read(3)
+                                if not (header == b"ID3" or len(header)>=2 and header[0]==255 and header[1]&224==224):
+                                    raise ValueError("Invalid Wi-Fi MP3")
+                                record_download(path,result.size,rec.duration_s)
+                                telemetry(out_root,transport="Wi-Fi")
+                                synced += 1
+                except Exception as exc:
+                    record_failure(out_root,exc)
+                    console.print("Wi-Fi unavailable. Trying remaining files over Bluetooth.")
 
-    new_recs = [
-        r for r in all_recs
-        if needs_download(out_root / r.date / f"{r.timestamp}.mp3")
-    ]
-    if not new_recs:
-        return 0
-
-    synced = 0
+    new_recs = pending(all_recs)
     for rec in new_recs:
         rec_dir = out_root / rec.date
         rec_dir.mkdir(parents=True, exist_ok=True)
@@ -144,9 +184,16 @@ async def sync_new_recordings(
         console.print(f"[dim]Downloading {rec.date}/{rec.timestamp}...[/dim]")
         data, verified = await download_checked(address, session_key, rec)
         if not data:
+            if gateway:
+                record_failure(out_root,IOError())
             continue
 
         save_recording(audio_path, data, verified, rec)  # already trimmed to the first MP3 frame
+        if gateway:
+            if not verified:
+                record_failure(out_root,ValueError())
+                continue
+            telemetry(out_root,transport="Bluetooth")
         synced += 1
 
         if process:

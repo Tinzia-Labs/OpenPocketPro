@@ -9,6 +9,7 @@ services:
       - /opt/openpocket-diarization/diarization.env
     environment:
       SPEAKER_MODEL_DIR: /models/ecapa-voxceleb
+      HF_HOME: /models/huggingface
     volumes:
       - /opt/openpocket-diarization/models:/models
     ports:

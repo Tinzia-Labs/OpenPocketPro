@@ -1,0 +1,10 @@
+FROM pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir "nemo_toolkit[asr]==2.7.3" \
+    fastapi==0.141.1 uvicorn==0.52.1 python-multipart==0.0.20 soundfile==0.13.1
+WORKDIR /service
+COPY sortformer_service.py /service/sortformer_service.py
+EXPOSE 8003
+CMD ["uvicorn", "sortformer_service:app", "--host", "0.0.0.0", "--port", "8003", "--workers", "1", "--no-access-log"]

@@ -37,6 +37,16 @@ input,audio,form button{width:100%;margin-bottom:16px}
 .transcript-segment small{grid-column:2;color:#8a4f00;letter-spacing:0}
 .transcript-segment .speaker-label{color:#315e78;font-size:12px}
 .muted{color:#5e6c66;font-size:14px}
+.speaker-row,.person-sample{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #d5ddd6}
+.speaker-labels{grid-column:2;color:#315e78;font-size:12px}
+.transcript-segment .speaker-labels{color:#315e78}
+.speaker-activity{margin:10px 0;padding:10px;border:1px solid #d5ddd6;border-radius:10px}
+.speaker-activity summary{cursor:pointer;font-weight:600}
+.speaker-turn{display:grid;grid-template-columns:125px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid #e1e7e2;font-size:14px}
+.person-card{border:1px solid #d5ddd6;border-radius:12px;padding:14px;margin:12px 0;background:#fff}
+.person-card h2{margin:0 0 8px}
+.person-sample{justify-content:space-between;font-size:14px}
+@media(max-width:520px){.speaker-row,.person-sample{align-items:flex-start}.speaker-row button,.person-sample button{min-height:40px}.person-sample span{width:100%}}
 .transcript-segment.uncertain{background:#fff4dc}
 .transcript-segment.playing{background:#d5ebe0;border-radius:8px}
 .remember{display:flex;align-items:center;gap:10px;margin:0 0 16px;color:#496366}

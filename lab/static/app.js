@@ -1,14 +1,15 @@
 const $ = id => document.getElementById(id)
 const base = '/api/recordings'
 const audio = document.querySelector('audio')
-let key = '', offset = 0, generation = 0
+let key = '', offset = 0, generation = 0, peopleOpen = false, speakerGroups = new Map(), pendingAudioSeek = null
 let transcriptSegmentNodes = []
 const error = e => { $('message').textContent = e.message }
 function view(page) {
-  for (const name of ['setup','login','library','detail','settings']) $(name).hidden = name !== page
+  for (const name of ['setup','login','library','detail','settings','people']) $(name).hidden = name !== page
   if (page !== 'settings') { $('new-key').hidden = true; $('new-key').textContent = '' }
-  $('lock').hidden = !['library','detail','settings'].includes(page)
-  $('settings-link').hidden = !['library','detail'].includes(page)
+  $('lock').hidden = !['library','detail','settings','people'].includes(page)
+  $('settings-link').hidden = !['library','detail','people'].includes(page)
+  $('people-link').hidden = !['library','detail','settings','people'].includes(page)
   if (page !== 'detail' && audio.hasAttribute('src')) {
     audio.removeAttribute('src')
     audio.load()
@@ -17,7 +18,7 @@ function view(page) {
     generation++
     key = ''
     $('search').value = ''
-    for (const field of ['list','words','notes','name','status']) $(field).replaceChildren()
+    for (const field of ['list','words','notes','speakers','people-list','name','status']) $(field).replaceChildren()
   }
 }
 async function api(url, body, headers = {}) {
@@ -106,6 +107,89 @@ function renderSummary(value) {
     notes.append(heading, list)
   }
 }
+function renderSpeakers(recording) {
+  speakerGroups = new Map((recording.speaker_groups || []).map(group => [group.speaker_id, group]))
+  const root = $('speakers')
+  root.replaceChildren()
+  const run = recording.diarization
+  const groups = recording.speaker_groups || []
+  $('speaker-heading').hidden = !groups.length
+  if (!groups.length) return
+  const status = document.createElement('p')
+  status.className = 'muted'
+  status.textContent = `${run?.model_id || 'Speaker model'} · ${groups.length} speaker groups · ` +
+    'automatically diarized; review names and suggestions below.'
+  root.append(status)
+  for (const group of groups) {
+    const row = document.createElement('div')
+    row.className = 'speaker-row'
+    const title = document.createElement('strong')
+    title.textContent = group.person?.name || `Unidentified · ${group.speaker_id}`
+    row.append(title)
+    if (group.suggestion) {
+      const suggestion = document.createElement('span')
+      suggestion.textContent = `Possible match: ${group.suggestion.name} (${group.suggestion.similarity})`
+      const confirm = document.createElement('button')
+      confirm.textContent = 'Confirm'
+      confirm.onclick = () => changeSpeaker(group, {person_id:group.suggestion.id})
+      const reject = document.createElement('button')
+      reject.textContent = 'Dismiss'
+      reject.onclick = () => api('/api/people/reject', {diarization_run_id:run.id,
+        speaker_id:group.speaker_id, person_id:group.suggestion.id}).then(route).catch(error)
+      row.append(suggestion, confirm, reject)
+    }
+    const assign = document.createElement('button')
+    assign.textContent = group.person ? 'Change person' : 'Assign name'
+    assign.onclick = async () => {
+      const name = prompt('Enter or choose an existing person name:')
+      if (name?.trim()) await changeSpeaker(group, {name:name.trim()})
+    }
+    row.append(assign)
+    if (group.person) {
+      const clear = document.createElement('button')
+      clear.textContent = 'Split / mark unidentified'
+      clear.onclick = () => changeSpeaker(group, null)
+      row.append(clear)
+    }
+    root.append(row)
+  }
+  const turns = recording.speaker_turns || []
+  if (turns.length) {
+    const activity = document.createElement('details')
+    activity.className = 'speaker-activity'
+    const summary = document.createElement('summary')
+    summary.textContent = `Review ${turns.length} diarized turns`
+    activity.append(summary)
+    for (const turn of turns) {
+      const line = document.createElement('div')
+      line.className = 'speaker-turn'
+      const seek = document.createElement('button')
+      seek.className = 'segment-time'
+      seek.textContent = `${audioClock(turn.start)}–${audioClock(turn.end)}`
+      seek.onclick = () => { audio.currentTime = turn.start; audio.play() }
+      const group = speakerGroups.get(turn.speaker_id)
+      const label = document.createElement('span')
+      label.textContent = group?.person?.name || `Speaker ${Number(turn.speaker_id.match(/(\d+)$/)?.[1] || 0) + 1}`
+      line.append(seek, label)
+      if (turn.overlap) {
+        const overlap = document.createElement('small')
+        overlap.textContent = 'Overlap'
+        line.append(overlap)
+      }
+      activity.append(line)
+    }
+    root.append(activity)
+  }
+}
+async function changeSpeaker(group, person) {
+  const run = $('speakers').dataset.run
+  try {
+    if (person) await api('/api/people/assign', {diarization_run_id:run,
+      speaker_id:group.speaker_id, ...person})
+    else await api('/api/people/unassign', {diarization_run_id:run,speaker_id:group.speaker_id})
+    await route()
+  } catch(e) { error(e) }
+}
 async function refresh() {
   const seq = ++generation
   if (key) {
@@ -116,6 +200,8 @@ async function refresh() {
     $('summary-mode').value = r.summary_mode || 'automatic'
     $('words').replaceChildren()
     transcriptSegmentNodes = []
+    renderSpeakers(r)
+    $('speakers').dataset.run = r.diarization?.id || ''
     if (r.segments && r.segments.length) {
       for (const segment of r.segments) {
         const line = document.createElement('div')
@@ -128,6 +214,14 @@ async function refresh() {
         const text = document.createElement('span')
         text.textContent = segment.text
         line.append(jump, text)
+        const labels = document.createElement('small')
+        labels.className = 'speaker-labels'
+        for (const speakerId of segment.speaker_ids || []) {
+          const group = speakerGroups.get(speakerId)
+          const label = group?.person?.name || `Speaker ${Number(speakerId.match(/(\d+)$/)?.[1] || 0) + 1}`
+          labels.append(document.createTextNode(label), document.createTextNode(' · '))
+        }
+        if (labels.childNodes.length) { labels.lastChild.remove(); line.append(labels) }
         if (r.diarization && r.diarization.status === 'ready') {
           const speaker = document.createElement('small')
           speaker.className = 'speaker-label'
@@ -196,7 +290,14 @@ audio.addEventListener('timeupdate', () => {
   const current = transcriptSegmentNodes.find(s => audio.currentTime >= s.start && audio.currentTime < s.end)
   for (const s of transcriptSegmentNodes) s.node.classList.toggle('playing', s === current)
 })
+audio.addEventListener('loadedmetadata', () => {
+  if (pendingAudioSeek && pendingAudioSeek.id === key) {
+    audio.currentTime = pendingAudioSeek.start
+    pendingAudioSeek = null
+  }
+})
 function route() {
+  peopleOpen = false
   key = /^#[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : ''
   $('message').textContent = ''
   refresh().catch(error)
@@ -229,6 +330,79 @@ $('lock').onclick = async () => {
   } catch(e) { error(e) }
 }
 $('settings-link').onclick = () => openSettings().catch(error)
+$('people-link').onclick = () => openPeople().catch(error)
+async function openPeople() {
+  peopleOpen = true
+  const people = await api('/api/people')
+  $('people-list').replaceChildren()
+  if (!people.length) $('people-list').textContent = 'No identified people yet. Assign a name to a speaker in a recording.'
+  for (const person of people) {
+    const card = document.createElement('section')
+    card.className = 'person-card'
+    const heading = document.createElement('h2')
+    heading.textContent = `${person.name} · ${person.sample_count} voice samples`
+    card.append(heading)
+    const controls = document.createElement('div')
+    controls.className = 'row'
+    const rename = document.createElement('button')
+    rename.textContent = 'Rename'
+    rename.onclick = async () => {
+      const name = prompt('Rename person:', person.name)
+      if (name?.trim()) { await api(`/api/people/${person.id}/rename`, {name:name.trim()}); await openPeople() }
+    }
+    const merge = document.createElement('button')
+    merge.textContent = 'Merge into…'
+    merge.onclick = async () => {
+      const target = prompt('Enter the existing person name to merge into:')
+      const other = people.find(x => x.name.toLowerCase() === target?.trim().toLowerCase())
+      if (other) { await api(`/api/people/${person.id}/merge`, {target_person_id:other.id}); await openPeople() }
+      else if (target) error(Error('Choose an existing person from this list.'))
+    }
+    const remove = document.createElement('button')
+    remove.textContent = 'Remove person'
+    remove.onclick = async () => {
+      if (!confirm(`Remove ${person.name} and its voice profile? Recordings and diarization remain.`)) return
+      await api(`/api/people/${person.id}/delete`, ''); await openPeople()
+    }
+    controls.append(rename, merge, remove)
+    card.append(controls)
+    for (const sample of person.samples) {
+      const sampleRow = document.createElement('div')
+      sampleRow.className = 'person-sample'
+      const meta = document.createElement('span')
+      meta.textContent = `${sample.recording_name} · ${sample.start == null ? 'sample time unavailable' : audioClock(sample.start)}`
+      sampleRow.append(meta)
+      if (sample.start != null) {
+        const listen = document.createElement('button')
+        listen.textContent = 'Open sample'
+        listen.onclick = () => {
+          pendingAudioSeek = {id:sample.recording_id,start:sample.start}
+          peopleOpen = false
+          location.hash = sample.recording_id
+          if (key === sample.recording_id) route()
+        }
+        sampleRow.append(listen)
+      }
+      const split = document.createElement('button')
+      split.textContent = 'Split this speaker out'
+      split.onclick = async () => {
+        if (!confirm('Remove this voice sample and mark that speaker unidentified?')) return
+        await api(`/api/people/samples/${sample.id}/split`, '')
+        await openPeople()
+      }
+      sampleRow.append(split)
+      card.append(sampleRow)
+    }
+    $('people-list').append(card)
+  }
+  view('people')
+}
+$('people-back').onclick = () => { peopleOpen = false; view(key ? 'detail' : 'library'); refresh().catch(error) }
+$('person-form').onsubmit = async e => {
+  e.preventDefault()
+  try { await api('/api/people', {name:$('person-name').value.trim()}); $('person-name').value = ''; await openPeople() }
+  catch(e) { error(e) }
+}
 $('settings-back').onclick = () => { location.hash = ''; view('library'); refresh().catch(error) }
 async function openSettings() {
   const data = await api('/api/account')
@@ -327,7 +501,7 @@ $('diarize').onclick = async () => {
   catch(e) { error(e); $('diarize').disabled = false }
 }
 setInterval(() => {
-  if (!document.hidden && $('login').hidden) refresh().catch(error)
+  if (!document.hidden && $('login').hidden && !peopleOpen) refresh().catch(error)
 }, 6000)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(error)
 fetch('/api/setup/status').then(r=>r.json()).then(s=>{

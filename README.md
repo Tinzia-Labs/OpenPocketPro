@@ -170,23 +170,26 @@ transfer remains unimplemented.
   A failed summary keeps its transcript. Redo summary and Reprocess audio replace
   existing generated results. Original audio is retained.
 - The model receives the whole transcript. Check its context window and verify
-  decisions against the recording. No speaker attribution in the lab app yet.
+  decisions against the recording.
 - An isolated ECAPA-TDNN service is deployed on CT143 at its private port 8002.
-  It runs in a separate CUDA container from Whisper and Ollama. When
-  `DIARIZATION_BASE_URL` and the private `DIARIZATION_API_KEY` are set, each new
-  transcript is diarized automatically. Existing transcripts can be diarized
-  again with the authenticated `POST /api/recordings/{id}/diarize` endpoint;
-  history and aggregate metrics are available at `/api/recordings/{id}/diarization`.
-  Timestamped segment results and embeddings remain in the local SQLite database.
-  The transcript view labels clusters anonymously and marks them unverified; it
-  does not claim to identify people. Use
+  Its embeddings enroll local voice samples; ECAPA does not decide where speech
+  turns or speaker activity begin. Dedicated diarization uses NVIDIA NeMo's
+  offline Sortformer service on private port 8003. The service processes
+  overlapping 90-second windows, returns chronological speaker turns and overlap
+  flags, and supports up to four simultaneous speakers. Transcript and turn
+  timestamps remain attached to the original audio timeline. New transcriptions
+  run it automatically; reprocessing is available from the recording view.
+  The People page lets the owner assign and rename people, review or dismiss
+  local voice-match suggestions, merge profiles, and split samples back to
+  unidentified. Embeddings and profiles stay in the local SQLite database.
+  Matches are suggestions only and require owner confirmation. No person is
+  identified from the words or topic of a conversation. Use
   `python -m lab.benchmark_speakers <recording_sha256>` on Tuna to sweep
-  clustering thresholds; only aggregate metrics are written to the protected
-  benchmark directory. Speaker labels are experimental: short turns are left
-  unidentified, and accuracy requires manually labeled reference speakers.
+  legacy ECAPA thresholds; only aggregate metrics are written to the protected
+  benchmark directory. Diarization quality still needs review against labeled
+  speech; very short turns may not yield a usable voice sample.
   On Tuna run `set -a; . /etc/openpocketpro-diarization.env; set +a` followed
   by `/opt/venv/bin/python /opt/lab/benchmark_speakers.py <recording_sha256>`.
-  People profiles and persistent identity matches are not implemented yet.
 - Use encrypted storage. Back up the entire pocket-data volume with the app
   stopped, including library.sqlite3 and the audio files. Keep independent
   backups of device downloads. No automatic deletion or storage quota.

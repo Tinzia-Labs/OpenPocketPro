@@ -1,6 +1,7 @@
 """Run with python -m lab.smoke. Uses disposable data and local fake inference."""
 import json
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -15,7 +16,24 @@ class MockAI(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/v1/audio/transcriptions":
             assert b"large-v3-turbo" in body
-            result = {"text": "Review the zebra draft."}
+            result = {"text": "Review the zebra draft.", "segments": [
+                {"start": 0.0, "end": 1.0, "text": "Review the zebra draft."}]}
+        elif self.path == "/v1/diarize":
+            assert self.headers.get("Authorization", "").startswith("Bearer ")
+            result = {"segments": [{"start": 0.0, "end": 1.0, "speaker_id": "SPEAKER_00",
+                       "confidence": 0.9, "overlap": False, "ordinal": 0}],
+                "speakers": 1, "audio_duration": 1.0, "speech_duration": 1.0,
+                "processing_seconds": 0.01, "model_load_seconds": 0.0,
+                "real_time_factor": 0.01, "gpu_name": "mock-local-gpu", "gpu_memory_mib": 1,
+                "model_id": "nvidia/sortformer-test", "model_version": "test",
+                "supports_overlap": True, "max_simultaneous_speakers": 4, "chunks": []}
+        elif self.path == "/v1/embeddings":
+            assert self.headers.get("Authorization", "").startswith("Bearer ")
+            section = re.search(rb'name="segments_json"\r\n\r\n(.*?)\r\n--', body, re.S)
+            count = len(json.loads(section.group(1))) if section else 0
+            result = {"segments": [{"ordinal": i, "embedding": [1.0, 0.0]} for i in range(count)],
+                "model_id": "speechbrain/test-ecapa", "model_version": "test",
+                "processing_seconds": 0.01, "gpu_name": "mock-local-gpu", "gpu_memory_mib": 1}
         else:
             assert self.path == "/v1/chat/completions"
             assert b"zebra" in body
@@ -71,7 +89,7 @@ def check():
         assert len(c.get(base).json()) == 1
         assert c.get(url).json()["captured"] == "2026-03-28T00:19:19"
         assert c.get(url + "/audio").content == audio
-        assert c.get(url + "/diarization").json() == []
+        assert isinstance(c.get(url + "/diarization").json(), list)
         sample = c.get(url + "/audio", headers={"range": "bytes=0-2"})
         assert sample.status_code == 206 and sample.content == b"ID3"
         for _ in range(60):
@@ -80,6 +98,50 @@ def check():
             time.sleep(.1)
         assert c.get(base + "?q=ZEBRA").json()[0]["id"] == key
         assert json.loads(c.get(url).json()["summary"])["summary"] == "Review requested."
+        detail = c.get(url).json()
+        assert detail["diarization"]["model_id"] == "nvidia/sortformer-test"
+        assert detail["speaker_turns"][0]["speaker_id"] == "SPEAKER_00"
+        assert detail["segments"][0]["speaker_ids"] == ["SPEAKER_00"]
+        assert len(c.get("/api/people").json()) == 0
+        run_id = detail["diarization"]["id"]
+        assigned = c.post("/api/people/assign", json={"diarization_run_id":run_id,
+            "speaker_id":"SPEAKER_00", "name":"Mike"}, headers={"X-Pocket":"1"})
+        assert assigned.is_success and assigned.json().get("voice_sample_enrolled"), assigned.text
+        mike = c.get("/api/people").json()[0]
+        assert mike["name"] == "Mike" and mike["sample_count"] == 1
+        with database() as db:
+            db.execute("""INSERT INTO speaker_assignments
+                (diarization_run_id,speaker_id,person_id,dismissed_person_ids_json,updated)
+                VALUES (?,?,NULL,'[]',?)""", (run_id,"SPEAKER_01",time.time()))
+            db.execute("""INSERT INTO speaker_embeddings
+                (diarization_run_id,ordinal,speaker_id,confidence,embedding_json)
+                VALUES (?,?,?,?,?)""", (run_id,1,"SPEAKER_01",0.9,"[1.0,0.0]"))
+            db.execute("""INSERT INTO diarization_turns
+                (diarization_run_id,ordinal,start,end,speaker_id,confidence,overlap)
+                VALUES (?,?,?,?,?,?,?)""", (run_id,1,2.0,3.0,"SPEAKER_01",0.9,0))
+        suggestion = next(s for s in c.get(url).json()["speaker_groups"] if s["speaker_id"] == "SPEAKER_01")
+        assert suggestion["suggestion"]["name"] == "Mike"
+        assert c.post("/api/people/reject", json={"diarization_run_id":run_id,
+            "speaker_id":"SPEAKER_01","person_id":mike["id"]}, headers={"X-Pocket":"1"}).is_success
+        suggestion = next(s for s in c.get(url).json()["speaker_groups"] if s["speaker_id"] == "SPEAKER_01")
+        assert suggestion["suggestion"] is None
+        assert c.post("/api/people/assign", json={"diarization_run_id":run_id,
+            "speaker_id":"SPEAKER_01","person_id":mike["id"]}, headers={"X-Pocket":"1"}).is_success
+        alias = c.post("/api/people", json={"name":"Mike Alias"}, headers={"X-Pocket":"1"}).json()
+        assert c.post("/api/people/assign", json={"diarization_run_id":run_id,
+            "speaker_id":"SPEAKER_01","person_id":alias["id"]}, headers={"X-Pocket":"1"}).is_success
+        assert c.post(f"/api/people/{alias['id']}/merge", json={"target_person_id":mike["id"]},
+            headers={"X-Pocket":"1"}).is_success
+        assert c.get("/api/people").json()[0]["sample_count"] == 2
+        assert c.post("/api/people/unassign", json={"diarization_run_id":run_id,
+            "speaker_id":"SPEAKER_01"}, headers={"X-Pocket":"1"}).is_success
+        assert c.get("/api/people").json()[0]["sample_count"] == 1
+        assert c.post(f"/api/people/{mike['id']}/rename", json={"name":"Mike R"},
+            headers={"X-Pocket":"1"}).is_success
+        assert c.get("/api/people").json()[0]["name"] == "Mike R"
+        sample_id = c.get("/api/people").json()[0]["samples"][0]["id"]
+        assert c.post(f"/api/people/samples/{sample_id}/split", headers={"X-Pocket":"1"}).is_success
+        assert c.get("/api/people").json()[0]["sample_count"] == 0
         assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
         assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success
@@ -89,15 +151,17 @@ def check():
     update(key, status="transcribing", retry_at=time.time() + 100)
     with TestClient(app) as c, database() as db:
         assert db.execute("select status from recordings").fetchone()[0] == "queued"
-    print("PASS · auth, upload, deduplication, timestamp, byte ranges, inference, search, retry, recovery")
+    print("PASS · auth, upload, diarization, People enrollment/suggestions/merge/split, inference, retry, recovery")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer(("127.0.0.1", 0), MockAI) as server:
-        url = f"http://127.0.0.1:{server.server_port}/v1"
+        origin = f"http://127.0.0.1:{server.server_port}"
+        url = origin + "/v1"
         os.environ.update(POCKET_DATA=root, POCKET_SETUP_KEY=secrets.token_hex(32),
                           POCKET_UPLOAD_KEY=secrets.token_hex(32), STT_BASE_URL=url, LLM_BASE_URL=url,
-                          STT_API_KEY="", LLM_API_KEY="")
+                          STT_API_KEY="", LLM_API_KEY="", SORTFORMER_BASE_URL=origin,
+                          DIARIZATION_BASE_URL=origin, DIARIZATION_API_KEY=secrets.token_hex(32))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             check()

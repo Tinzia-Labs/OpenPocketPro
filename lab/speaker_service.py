@@ -128,6 +128,37 @@ def cluster_audio(path, rows, threshold):
             "skipped_segments": skipped, "model_id": MODEL_ID, "model_version": MODEL_VERSION}
 
 
+def embed_audio(path, rows):
+    started = time.perf_counter()
+    audio = decode(path)
+    duration = len(audio) / 16000
+    model_started = time.perf_counter()
+    classifier = load_model()
+    model_load_seconds = time.perf_counter() - model_started
+    if DEVICE == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+    output, skipped = [], []
+    for index, row in enumerate(rows):
+        start = max(0, float(row["start"]))
+        end = min(duration, float(row["end"]))
+        if end - start < 1.0:
+            skipped.append(index)
+            output.append({"ordinal": index, "embedding": None})
+            continue
+        samples = audio[int(start * 16000):int(end * 16000)]
+        with torch.inference_mode():
+            embedding = classifier.encode_batch(torch.from_numpy(samples).unsqueeze(0).to(DEVICE))
+        vector = torch.nn.functional.normalize(embedding.reshape(1, -1), dim=-1)[0].cpu().numpy()
+        output.append({"ordinal": index, "embedding": vector.astype(float).tolist()})
+    seconds = time.perf_counter() - started
+    return {"segments": output, "duration": duration, "processing_seconds": seconds,
+            "model_load_seconds": model_load_seconds,
+            "real_time_factor": seconds / duration if duration else None,
+            "gpu_name": torch.cuda.get_device_name(0) if DEVICE == "cuda" else None,
+            "gpu_memory_mib": int(torch.cuda.max_memory_allocated() / 1024**2) if DEVICE == "cuda" else None,
+            "skipped_segments": skipped, "model_id": MODEL_ID, "model_version": MODEL_VERSION}
+
+
 @app.get("/healthz")
 def health():
     return {"ok": True, "device": DEVICE, "loaded_model": MODEL_ID if _classifier else None,
@@ -181,3 +212,41 @@ async def diarize(
     finally:
         tmpdir.cleanup()
         await file.close()
+
+
+@app.post("/v1/embeddings")
+async def embeddings(
+    file: UploadFile = File(...),
+    segments_json: str = Form(...),
+    authorization: str = Header(""),
+    x_api_key: str | None = Header(None),
+):
+    authenticate(authorization, x_api_key)
+    try:
+        rows = json.loads(segments_json)
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError
+        for row in rows:
+            if float(row["start"]) < 0 or float(row["end"]) <= float(row["start"]):
+                raise ValueError
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+        raise HTTPException(400, "Invalid timestamped segments")
+    with tempfile.TemporaryDirectory(prefix="openpocket-embedding-") as directory:
+        path = Path(directory) / (Path(file.filename or "recording.mp3").name or "recording.mp3")
+        size = 0
+        try:
+            with path.open("xb") as dest:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > 256 * 1024 * 1024:
+                        raise HTTPException(413, "Audio file exceeds 256 MiB")
+                    dest.write(chunk)
+            async with _model_lock:
+                return await asyncio.to_thread(embed_audio, path, rows)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            log.error("Speaker embedding failed (%s)", type(exc).__name__)
+            raise HTTPException(500, f"Embedding failed: {type(exc).__name__}") from None
+        finally:
+            await file.close()

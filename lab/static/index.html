@@ -12,7 +12,7 @@
 </head>
 <body>
 <header><img src="/icon.svg" width="40" height="40" alt="">OpenPocketPro <small>BETA</small>
-<button id="settings-link" hidden>Account</button><button id="lock" hidden>Log out</button></header>
+<button id="people-link" hidden>People</button><button id="settings-link" hidden>Account</button><button id="lock" hidden>Log out</button></header>
 <main>
 <p id="message" role="status"></p>
 <form hidden id="setup">
@@ -40,6 +40,12 @@
 <output id="new-key" hidden></output><div id="upload-keys"></div>
 <h2>Gateway status</h2><div id="gateway-status"></div>
 </section>
+<section hidden id="people">
+<div class="row"><button id="people-back">‹ Library</button><h1>People</h1></div>
+<p>Voice matches stay on this server. Suggestions need your confirmation; labels are never inferred from conversation topics.</p>
+<form id="person-form"><input id="person-name" required maxlength="80" placeholder="Add a person"><button class="primary">Add person</button></form>
+<div id="people-list"></div>
+</section>
 <section hidden id="library">
 <div class="row"><h1>Library</h1><button class="primary" id="add">+ Import</button></div>
 <input id="file" type="file" accept=".mp3,.m4a,.wav,.webm,.mp4" hidden>
@@ -54,6 +60,7 @@
 <div class="row" id="actions"><label>Summary style <select id="summary-mode" aria-label="Summary style"><option value="automatic">Automatic</option><option value="personal">Personal</option><option value="business">Business</option><option value="meeting">Meeting</option><option value="detailed">Detailed</option></select></label><button id="summary">Redo summary</button><button id="full">Reprocess audio</button><button id="diarize">Diarize locally</button></div>
 <p id="diarization-status" class="muted"></p>
 <h2>Summary</h2><div id="notes"></div>
+<h2 id="speaker-heading" hidden>Speakers</h2><div id="speakers"></div>
 <h2>Transcript</h2><div id="words"></div>
 </article>
 </main>

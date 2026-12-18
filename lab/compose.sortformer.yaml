@@ -1,0 +1,24 @@
+services:
+  speaker-diarization:
+    build:
+      context: .
+      dockerfile: Dockerfile.sortformer
+    container_name: pocket-sortformer
+    restart: unless-stopped
+    env_file:
+      - /opt/openpocket-diarization/diarization.env
+    environment:
+      HF_HOME: /models/huggingface
+      SORTFORMER_OVERLAP_SECONDS: "30"
+      SORTFORMER_SPEECH_THRESHOLD: "0.5"
+    volumes:
+      - /opt/openpocket-diarization/sortformer-models:/models
+    ports:
+      - "192.168.1.43:8003:8003"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

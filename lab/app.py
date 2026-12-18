@@ -258,7 +258,8 @@ async def setup(request: Request, response: Response):
 async def login(request: Request, response: Response):
     data = await request.json()
     with database() as db:
-        user = db.execute("SELECT * FROM users WHERE username=?", (str(data.get("username", "")),)).fetchone()
+        user = db.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE",
+                          (str(data.get("username", "")),)).fetchone()
     try:
         valid = user and PASSWORDS.verify(user["password_hash"], str(data.get("password", "")))
     except (VerifyMismatchError, InvalidHashError):

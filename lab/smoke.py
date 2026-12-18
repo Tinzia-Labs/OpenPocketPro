@@ -50,7 +50,7 @@ def check():
         assert c.post("/api/setup", json={"setup_key": os.environ["POCKET_SETUP_KEY"],
                                           "username": "second", "password": "test-password-456"}).status_code == 409
         assert c.post("/api/logout", headers={"X-Pocket":"1"}).is_success
-        assert c.post("/api/session", json={"username":"admin", "password":"test-password-123",
+        assert c.post("/api/session", json={"username":"Admin", "password":"test-password-123",
                                              "remember":True}).is_success
         cookie = c.cookies.get("__Host-pocket")
         assert cookie

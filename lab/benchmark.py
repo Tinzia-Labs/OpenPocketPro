@@ -123,6 +123,8 @@ def main():
                 "detected_speech_seconds": result.get("detected_speech_seconds", result.get("duration_after_vad")),
                 "returned_segment_duration_seconds": result.get("speech_seconds"),
                 "processing_seconds": result.get("processing_seconds", elapsed),
+                "model_load_seconds": result.get("load_seconds"),
+                "end_to_end_seconds": elapsed,
                 "request_elapsed_seconds": elapsed,
                 "real_time_factor": result.get("real_time_factor"),
                 "gpu_memory_baseline_mib": result.get("gpu_memory_baseline_mib"),
@@ -135,6 +137,9 @@ def main():
                 "target_phrase_repetitions": phrase_repetitions(transcript),
                 "max_repeated_token_run": repeated_token_runs(transcript),
                 "segments": len(segments),
+                "segment_details": [{k: s.get(k) for k in (
+                    "start", "end", "text", "avg_logprob", "no_speech_prob",
+                    "compression_ratio", "temperature")} for s in segments],
                 "low_confidence_segments": sum(
                     s.get("avg_logprob") is not None and s["avg_logprob"] < -1.0
                     or s.get("no_speech_prob", 0) > 0.6 for s in segments),
@@ -150,7 +155,8 @@ def main():
             os.chmod(outdir / f"{run_id}.jsonl", 0o600)
             print(json.dumps({k: item[k] for k in (
                 "run_id", "model", "audio_duration_seconds", "detected_speech_seconds",
-                "processing_seconds", "real_time_factor", "gpu_memory_peak_mib", "transcript_words",
+                "processing_seconds", "model_load_seconds", "end_to_end_seconds",
+                "real_time_factor", "gpu_memory_peak_mib", "transcript_words",
                 "target_phrase_repetitions", "max_repeated_token_run", "segments")}))
     print(f"Saved private benchmark records and transcripts under {outdir}")
 

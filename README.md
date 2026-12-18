@@ -139,6 +139,25 @@ Failed transfers retry even if the device leaves. The Mac retains its copy.
 The upload key cannot read the library. The BLE key stays on the Mac.
 Omit --process to leave inference to the lab.
 
+To install the automatic macOS LaunchAgent, first create a dedicated upload key
+in Account settings, then run this from the Mac Terminal where the existing
+`pocket-libre` command and pairing are available:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Tinzia-Labs/OpenPocketPro/main/scripts/install_macos_gateway.sh \
+  -o /tmp/install-openpocketpro-gateway.sh
+bash /tmp/install-openpocketpro-gateway.sh
+```
+
+Paste the upload key at the hidden prompt. The installer reuses
+`~/.pocket-libre/config.toml`, leaves the device session key and output directory
+untouched, keeps the upload key in a file with mode 0600 under
+`~/Library/Application Support/OpenPocketPro`, and starts at login. Gateway
+heartbeat, last successful upload and error counts appear in Account settings.
+The current macOS watcher uses BLE; Pocket Libre's macOS Wi-Fi transfer still
+requires manually joining the Pocket access point, so automatic Wi-Fi-first
+transfer remains unimplemented.
+
 ## Operations and limits
 
 - Import MP3, WAV, M4A, MP4 or WebM up to 256 MiB. Playback depends on device

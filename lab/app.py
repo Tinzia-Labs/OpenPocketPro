@@ -355,7 +355,7 @@ async def upload(request: Request):
     except ValueError:
         pass
     tmp = ROOT / (uuid4().hex + ".part")
-    digest = hashlib.sha256()
+    file_hash = hashlib.sha256()
     size = 0
     try:
         with tmp.open("xb") as out:
@@ -364,7 +364,7 @@ async def upload(request: Request):
                 if size > MAX_BYTES:
                     raise HTTPException(413, "Maximum recording size is 256 MiB")
                 out.write(chunk)
-                digest.update(chunk)
+                file_hash.update(chunk)
             out.flush()
             os.fsync(out.fileno())
         with tmp.open("rb") as src:
@@ -376,7 +376,7 @@ async def upload(request: Request):
             ".webm": header.startswith(bytes.fromhex("1a45dfa3")),
         }[ext]:
             raise HTTPException(415, "Check the recording format")
-        key = digest.hexdigest()
+        key = file_hash.hexdigest()
         with database() as db:
             db.execute("BEGIN IMMEDIATE")
             if not (ROOT / key).exists():

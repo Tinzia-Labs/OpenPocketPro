@@ -23,4 +23,8 @@ input,audio,form button{width:100%;margin-bottom:16px}
 #status,p{color:#496366}
 #notes,#words{white-space:pre-wrap;overflow-wrap:anywhere}
 #notes{padding:18px;background:#e3efe8;border-radius:14px}
+.remember{display:flex;align-items:center;gap:10px;margin:0 0 16px;color:#496366}
+.remember input{width:20px;min-height:20px;margin:0;accent-color:#116556}
+.key-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #d5ddd6;overflow-wrap:anywhere}
+#new-key{display:block;padding:14px;margin:0 0 16px;background:#ffebc8;border-radius:12px;overflow-wrap:anywhere}
 [hidden]{display:none!important}

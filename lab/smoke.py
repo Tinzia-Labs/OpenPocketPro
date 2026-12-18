@@ -28,7 +28,6 @@ class MockAI(BaseHTTPRequestHandler):
 def check():
     from lab.app import app, database, update
 
-    auth = {"Authorization": "Bearer " + os.environ["POCKET_OWNER_KEY"]}
     gateway = {"Authorization": "Bearer " + os.environ["POCKET_UPLOAD_KEY"],
                "X-Filename": "20260328001919.mp3"}
     audio = b"ID3" + bytes(500)
@@ -42,7 +41,19 @@ def check():
         assert c.post(base, headers=gateway, content=audio).json()["id"] == key
         url = base + "/" + key
         assert c.get(url + "/audio").status_code == 401
-        assert c.post("/api/session", headers=auth).is_success
+        assert c.get("/api/setup/status").json() == {"required": True}
+        assert c.post("/api/setup", json={"setup_key": "wrong", "username": "admin",
+                                          "password": "test-password-123"}).status_code == 401
+        assert c.post("/api/setup", json={"setup_key": os.environ["POCKET_SETUP_KEY"],
+                                          "username": "admin", "password": "test-password-123"}).is_success
+        assert c.get("/api/setup/status").json() == {"required": False}
+        assert c.post("/api/setup", json={"setup_key": os.environ["POCKET_SETUP_KEY"],
+                                          "username": "second", "password": "test-password-456"}).status_code == 409
+        assert c.post("/api/logout", headers={"X-Pocket":"1"}).is_success
+        assert c.post("/api/session", json={"username":"admin", "password":"test-password-123",
+                                             "remember":True}).is_success
+        cookie = c.cookies.get("__Host-pocket")
+        assert cookie
         assert len(c.get(base).json()) == 1
         assert c.get(url).json()["captured"] == "2026-03-28T00:19:19"
         assert c.get(url + "/audio").content == audio
@@ -68,7 +79,7 @@ def check():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer(("127.0.0.1", 0), MockAI) as server:
         url = f"http://127.0.0.1:{server.server_port}/v1"
-        os.environ.update(POCKET_DATA=root, POCKET_OWNER_KEY=secrets.token_hex(32),
+        os.environ.update(POCKET_DATA=root, POCKET_SETUP_KEY=secrets.token_hex(32),
                           POCKET_UPLOAD_KEY=secrets.token_hex(32), STT_BASE_URL=url, LLM_BASE_URL=url,
                           STT_API_KEY="", LLM_API_KEY="")
         threading.Thread(target=server.serve_forever, daemon=True).start()

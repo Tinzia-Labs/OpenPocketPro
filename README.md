@@ -19,7 +19,7 @@ store them in a password manager. Keep .env and all data off GitHub.
 umask 077
 ( set -C
   {
-    echo "POCKET_OWNER_KEY=$(openssl rand -hex 32)"
+    echo "POCKET_SETUP_KEY=$(openssl rand -hex 32)"
     echo "POCKET_UPLOAD_KEY=$(openssl rand -hex 32)"
   } > .env
 )
@@ -58,10 +58,24 @@ forwarding to 127.0.0.1:8266. Allow large audio bodies, byte ranges and the
 Authorization header. Disable proxy caching and request logging for this
 origin. Keep all three services off the public internet.
 
-Open that origin in Safari, use Share → Add to Home Screen, launch it and
-enter the owner key. Sessions last seven days. Lock clears the browser cookie.
-Rotating the owner key and recreating the container invalidates all sessions.
-The PWA requires connectivity. iPhone Bluetooth needs a future native bridge.
+After setup, open the origin in Safari and use Share → Add to Home Screen.
+Sessions use persistent secure cookies. The PWA requires connectivity.
+iPhone Bluetooth needs a future native bridge.
+
+On first visit, create the administrator account with the one-time
+`POCKET_SETUP_KEY`. The setup route becomes unavailable after account creation.
+Passwords use Argon2id; browser sessions are stored in SQLite and protected by
+secure, HTTP-only cookies. “Remember me” keeps a session for 30 days; unchecked
+sessions expire after 12 hours. Change the password or manage device upload keys
+from Account settings. New upload keys are displayed only once; the page lists
+their name, prefix, creation date and revocation status. Revoking a key stops
+future uploads from that device. Reset an administrator password on the server
+with `cd /opt && POCKET_DATA=/var/lib/openpocketpro python3 lab/cli.py reset-admin-password`;
+this revokes all browser sessions.
+
+Keep `POCKET_SETUP_KEY` and `POCKET_UPLOAD_KEY` separate. The setup key is
+bootstrap-only and can be removed from the server environment after setup.
+Automated gateways use upload keys, never the administrator password.
 
 ## Mac gateway
 
@@ -74,7 +88,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 export POCKET_SERVER=https://your-private-pocket-origin.example
-# Supply POCKET_UPLOAD_KEY from your password manager, e.g. in zsh
+# Create an upload key in Account settings and supply it at the prompt.
 read -rs 'POCKET_UPLOAD_KEY?Upload key: '
 export POCKET_UPLOAD_KEY
 pocket-libre watch --upload --output-dir "$HOME/OpenPocketPro"

@@ -12,15 +12,33 @@
 </head>
 <body>
 <header><img src="/icon.svg" width="40" height="40" alt="">OpenPocketPro <small>BETA</small>
-<button id="lock" hidden>Lock</button></header>
+<button id="settings-link" hidden>Account</button><button id="lock" hidden>Log out</button></header>
 <main>
 <p id="message" role="status"></p>
-<form hidden id="login">
-<h1>Your recordings</h1>
-<p>Unlock your private library with the owner key.</p>
-<input id="key" type="password" required autocomplete="current-password" aria-label="Owner key" placeholder="Owner key">
-<button class="primary">Unlock library</button>
+<form hidden id="setup">
+<h1>Create administrator</h1>
+<p>First run only. Enter the setup key from the server configuration.</p>
+<input id="setup-key" type="password" required autocomplete="off" aria-label="Setup key" placeholder="Setup key">
+<input id="setup-user" required minlength="3" maxlength="64" autocomplete="username" aria-label="Username" placeholder="Username">
+<input id="setup-password" type="password" required minlength="12" autocomplete="new-password" aria-label="Password" placeholder="Password (12 characters minimum)">
+<button class="primary">Create administrator</button>
 </form>
+<form hidden id="login">
+<h1>Your recordings</h1><p>Sign in to your private library.</p>
+<input id="username" required autocomplete="username" aria-label="Username" placeholder="Username">
+<input id="password" type="password" required autocomplete="current-password" aria-label="Password" placeholder="Password">
+<label class="remember"><input id="remember" type="checkbox"> Remember me on this device</label>
+<button class="primary">Sign in</button>
+</form>
+<section hidden id="settings">
+<div class="row"><button id="settings-back">‹ Library</button><h1>Account</h1></div>
+<p id="account-name"></p>
+<h2>Change password</h2>
+<form id="password-form"><input id="current-password" type="password" required autocomplete="current-password" placeholder="Current password"><input id="new-password" type="password" required minlength="12" autocomplete="new-password" placeholder="New password (12 characters minimum)"><button class="primary">Update password</button></form>
+<h2>Upload keys</h2><p>Keys are shown once when created. Revoke a key to stop that device from uploading.</p>
+<form id="key-form"><input id="key-name" maxlength="64" placeholder="Key name, e.g. MacBook Air"><button class="primary">Create upload key</button></form>
+<output id="new-key" hidden></output><div id="upload-keys"></div>
+</section>
 <section hidden id="library">
 <div class="row"><h1>Library</h1><button class="primary" id="add">+ Import</button></div>
 <input id="file" type="file" accept=".mp3,.m4a,.wav,.webm,.mp4" hidden>

@@ -4,8 +4,10 @@ const audio = document.querySelector('audio')
 let key = '', offset = 0, generation = 0
 const error = e => { $('message').textContent = e.message }
 function view(page) {
-  for (const name of ['login','library','detail']) $(name).hidden = name !== page
-  $('lock').hidden = page === 'login'
+  for (const name of ['setup','login','library','detail','settings']) $(name).hidden = name !== page
+  if (page !== 'settings') { $('new-key').hidden = true; $('new-key').textContent = '' }
+  $('lock').hidden = !['library','detail','settings'].includes(page)
+  $('settings-link').hidden = !['library','detail'].includes(page)
   if (page !== 'detail' && audio.hasAttribute('src')) {
     audio.removeAttribute('src')
     audio.load()
@@ -18,11 +20,14 @@ function view(page) {
   }
 }
 async function api(url, body, headers = {}) {
+  const isJson = body && typeof body === 'object' && !(body instanceof Blob)
   const res = await fetch(url, {method: body === undefined ? 'GET' : 'POST',
-    body, headers: {'X-Pocket':'1', ...headers}})
+    body: isJson ? JSON.stringify(body) : body,
+    headers: {'X-Pocket':'1', ...(isJson ? {'Content-Type':'application/json'} : {}), ...headers}})
   if (res.status === 401) {
-    view('login')
-    throw Error(url === '/api/session' ? 'Check the owner key.' : '')
+    if (url !== '/api/session' && url !== '/api/setup') view('login')
+    throw Error(url === '/api/session' ? 'Check your username and password.' :
+      url === '/api/setup' ? 'Check the setup key.' : 'Your session expired. Sign in again.')
   }
   if (!res.ok) throw Error((await res.json().catch(()=>({}))).detail || 'Request failed')
   return res.json()
@@ -77,10 +82,19 @@ function route() {
 window.onhashchange = route
 $('login').onsubmit = async e => {
   e.preventDefault()
-  const token = $('key').value.trim()
-  $('key').value = ''
   try {
-    await api('/api/session', '', {Authorization:'Bearer ' + token})
+    await api('/api/session', {username:$('username').value.trim(), password:$('password').value,
+      remember:$('remember').checked})
+    $('password').value = ''
+    route()
+  } catch(e) { error(e) }
+}
+$('setup').onsubmit = async e => {
+  e.preventDefault()
+  try {
+    await api('/api/setup', {setup_key:$('setup-key').value, username:$('setup-user').value.trim(),
+      password:$('setup-password').value})
+    $('setup-key').value = $('setup-password').value = ''
     route()
   } catch(e) { error(e) }
 }
@@ -90,6 +104,62 @@ $('lock').onclick = async () => {
     history.replaceState(null, '', '/')
     offset = 0
     view('login')
+  } catch(e) { error(e) }
+}
+$('settings-link').onclick = () => openSettings().catch(error)
+$('settings-back').onclick = () => { location.hash = ''; view('library'); refresh().catch(error) }
+async function openSettings() {
+  const data = await api('/api/account')
+  $('account-name').textContent = 'Signed in as ' + data.username
+  $('upload-keys').replaceChildren()
+  for (const k of data.upload_keys) {
+    const row = document.createElement('div')
+    row.className = 'key-row'
+    const label = document.createElement('span')
+    label.textContent = `${k.name} · ${k.prefix}… · ${new Date(k.created*1000).toLocaleDateString()}` + (k.revoked ? ' · Revoked' : '')
+    row.append(label)
+    if (!k.revoked) {
+      const regenerate = document.createElement('button')
+      regenerate.textContent = 'Regenerate'
+      regenerate.onclick = async () => {
+        if (!confirm('Create a replacement key and revoke this one? The device using it must be updated.')) return
+        try {
+          const replacement = await api('/api/account/upload-keys', {name:k.name})
+          await api('/api/account/upload-keys/' + k.id + '/revoke', '')
+          $('new-key').hidden = false
+          $('new-key').textContent = 'Replacement key (copy now; it will not be shown again): ' + replacement.key
+          await openSettings()
+        } catch(e) { error(e) }
+      }
+      const revoke = document.createElement('button')
+      revoke.textContent = 'Revoke'
+      revoke.onclick = async () => {
+        if (!confirm('Revoke this upload key? Devices using it will stop syncing.')) return
+        try { await api('/api/account/upload-keys/' + k.id + '/revoke', ''); await openSettings() } catch(e) { error(e) }
+      }
+      row.append(regenerate, revoke)
+    }
+    $('upload-keys').append(row)
+  }
+  view('settings')
+}
+$('password-form').onsubmit = async e => {
+  e.preventDefault()
+  try {
+    await api('/api/account/password', {current_password:$('current-password').value,
+      new_password:$('new-password').value})
+    $('current-password').value = $('new-password').value = ''
+    $('message').textContent = 'Password updated. Other sessions were signed out.'
+  } catch(e) { error(e) }
+}
+$('key-form').onsubmit = async e => {
+  e.preventDefault()
+  try {
+    const result = await api('/api/account/upload-keys', {name:$('key-name').value.trim() || 'Pocket gateway'})
+    $('key-name').value = ''
+    $('new-key').hidden = false
+    $('new-key').textContent = 'Copy this key now; it will not be shown again: ' + result.key
+    await openSettings()
   } catch(e) { error(e) }
 }
 $('back').onclick = () => { location.hash = '' }
@@ -118,4 +188,7 @@ setInterval(() => {
   if (!document.hidden && $('login').hidden) refresh().catch(error)
 }, 6000)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(error)
-route()
+fetch('/api/setup/status').then(r=>r.json()).then(s=>{
+  if (s.required) view('setup')
+  else { view('login'); route() }
+}).catch(error)

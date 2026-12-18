@@ -3,6 +3,8 @@ import asyncio
 import hashlib
 import hmac
 import os
+import re
+import secrets
 import sqlite3
 import time
 from contextlib import asynccontextmanager, closing, contextmanager, suppress
@@ -15,15 +17,20 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 ROOT = Path(os.getenv("POCKET_DATA", "./data"))
 STATIC = Path(__file__).parent / "static"
-OWNER = os.environ["POCKET_OWNER_KEY"]
-UPLOAD = os.environ["POCKET_UPLOAD_KEY"]
-if min(len(OWNER), len(UPLOAD)) < 32 or OWNER == UPLOAD:
-    raise RuntimeError("Generate two independent keys of at least 32 characters")
+SETUP_KEY = os.getenv("POCKET_SETUP_KEY", "")
+UPLOAD = os.getenv("POCKET_UPLOAD_KEY", "")
+if len(UPLOAD) < 32 or (SETUP_KEY and (len(SETUP_KEY) < 32 or SETUP_KEY == UPLOAD)):
+    raise RuntimeError("Generate independent setup and upload keys of at least 32 characters")
 SECURE = os.getenv("POCKET_LOCAL_HTTP") != "1"
 COOKIE = "__Host-pocket" if SECURE else "pocket"
+PASSWORDS = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
+SESSION_SHORT = 12 * 3600
+SESSION_REMEMBER = 30 * 86400
 MAX_BYTES = 256 * 1024 * 1024
 TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
          ".mp4": "audio/mp4", ".webm": "audio/webm"}
@@ -41,6 +48,30 @@ def database():
     with closing(sqlite3.connect(ROOT / "library.sqlite3")) as db, db:
         db.row_factory = sqlite3.Row
         yield db
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def setup_required():
+    with database() as db:
+        return db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
+
+
+def issue_session(response, user_id, remember):
+    token = secrets.token_urlsafe(32)
+    lifetime = SESSION_REMEMBER if remember else SESSION_SHORT
+    expires = int(time.time()) + lifetime
+    with database() as db:
+        db.execute("INSERT INTO sessions(token_hash,user_id,expires,remember,created) VALUES (?,?,?,?,?)",
+                   (digest(token), user_id, expires, int(remember), time.time()))
+    response.set_cookie(COOKIE, token, httponly=True, secure=SECURE,
+                        samesite="strict", max_age=lifetime, path="/")
+
+
+def valid_password(value):
+    return isinstance(value, str) and 12 <= len(value) <= 1024
 
 
 def update(key, **changes):
@@ -137,6 +168,20 @@ async def lifespan(app):
             id TEXT PRIMARY KEY, name TEXT, ext TEXT, created REAL, captured TEXT, bytes INTEGER,
             status TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0,
             retry_at REAL DEFAULT 0, error TEXT, transcript TEXT, summary TEXT)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL, created REAL NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+            expires INTEGER NOT NULL, remember INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS upload_keys (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+            prefix TEXT NOT NULL, created REAL NOT NULL, revoked REAL)""")
+        # Upgrade the original single upload token in-place. Store only a hash;
+        # this does not touch recordings, transcripts, summaries, or job state.
+        if not db.execute("SELECT 1 FROM upload_keys LIMIT 1").fetchone():
+            db.execute("INSERT INTO upload_keys(id,name,token_hash,prefix,created) VALUES (?,?,?,?,?)",
+                       (uuid4().hex, "Existing gateway", digest(UPLOAD), UPLOAD[:8], time.time()))
         db.execute("UPDATE recordings SET status='queued' WHERE status IN ('transcribing','summarizing')")
     for leftover in ROOT.glob("*.part"):
         leftover.unlink()
@@ -163,33 +208,123 @@ async def protect(request: Request, call_next):
     return response
 
 
-def sign(expiry):
-    return hmac.new(OWNER.encode(), expiry.encode(), "sha256").hexdigest()
-
-
 def owner(request: Request):
-    expires, _, signature = request.cookies.get(COOKIE, "").partition(".")
-    if (len(expires) != 10 or not expires.isascii() or not expires.isdigit()
-            or int(expires) <= time.time() or not hmac.compare_digest(sign(expires).encode(), signature.encode())):
+    token = request.cookies.get(COOKIE, "")
+    if len(token) < 32:
         raise HTTPException(401)
-    if request.method == "POST" and request.headers.get("X-Pocket") != "1":
+    with database() as db:
+        session = db.execute("""SELECT sessions.user_id FROM sessions JOIN users
+            ON users.id=sessions.user_id WHERE token_hash=? AND expires>?""",
+            (digest(token), int(time.time()))).fetchone()
+    if not session:
+        raise HTTPException(401)
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("X-Pocket") != "1":
         raise HTTPException(403)
+    return session["user_id"]
+
+
+@app.get("/api/setup/status")
+def setup_status():
+    return {"required": setup_required()}
+
+
+@app.post("/api/setup")
+async def setup(request: Request, response: Response):
+    data = await request.json()
+    if not setup_required():
+        raise HTTPException(409, "Administrator setup is already complete")
+    username = data.get("username", "").strip()
+    password = data.get("password", "")
+    if not SETUP_KEY or not hmac.compare_digest(str(data.get("setup_key", "")).encode(), SETUP_KEY.encode()):
+        raise HTTPException(401, "Check the setup key")
+    if not re.fullmatch(r"[A-Za-z0-9_.@-]{3,64}", username):
+        raise HTTPException(400, "Username must be 3–64 letters, numbers, or . @ _ -")
+    if not valid_password(password):
+        raise HTTPException(400, "Password must be at least 12 characters")
+    try:
+        with database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO users(id,username,password_hash,created) VALUES (1,?,?,?)",
+                       (username, PASSWORDS.hash(password), time.time()))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "Administrator setup is already complete")
+    issue_session(response, 1, True)
+    return {"ok": True}
 
 
 @app.post("/api/session")
-def login(request: Request, response: Response):
-    if not hmac.compare_digest(request.headers.get("authorization", "").encode(), ("Bearer " + OWNER).encode()):
-        raise HTTPException(401)
-    lifetime = 7 * 86400
-    expires = str(int(time.time()) + lifetime)
-    response.set_cookie(COOKIE, expires + "." + sign(expires), httponly=True,
-                        secure=SECURE, samesite="strict", max_age=lifetime)
+async def login(request: Request, response: Response):
+    data = await request.json()
+    with database() as db:
+        user = db.execute("SELECT * FROM users WHERE username=?", (str(data.get("username", "")),)).fetchone()
+    try:
+        valid = user and PASSWORDS.verify(user["password_hash"], str(data.get("password", "")))
+    except (VerifyMismatchError, InvalidHashError):
+        valid = False
+    if not valid:
+        raise HTTPException(401, "Incorrect username or password")
+    issue_session(response, user["id"], bool(data.get("remember")))
     return {"ok": True}
 
 
 @app.post("/api/logout", dependencies=[Depends(owner)])
-def logout(response: Response):
-    response.delete_cookie(COOKIE, secure=SECURE, httponly=True, samesite="strict")
+def logout(request: Request, response: Response):
+    token = request.cookies.get(COOKIE, "")
+    with database() as db:
+        db.execute("DELETE FROM sessions WHERE token_hash=?", (digest(token),))
+    response.delete_cookie(COOKIE, secure=SECURE, httponly=True, samesite="strict", path="/")
+    return {"ok": True}
+
+
+@app.get("/api/account", dependencies=[Depends(owner)])
+def account():
+    with database() as db:
+        user = db.execute("SELECT username FROM users WHERE id=1").fetchone()
+        keys = [dict(row) for row in db.execute("""SELECT id,name,prefix,created,revoked
+            FROM upload_keys ORDER BY created DESC""")]
+    return {"username": user["username"], "upload_keys": keys}
+
+
+@app.post("/api/account/password", dependencies=[Depends(owner)])
+async def change_password(request: Request, response: Response):
+    data = await request.json()
+    with database() as db:
+        user = db.execute("SELECT * FROM users WHERE id=1").fetchone()
+    try:
+        valid = PASSWORDS.verify(user["password_hash"], str(data.get("current_password", "")))
+    except (VerifyMismatchError, InvalidHashError):
+        valid = False
+    if not valid:
+        raise HTTPException(401, "Current password is incorrect")
+    password = data.get("new_password", "")
+    if not valid_password(password):
+        raise HTTPException(400, "New password must be at least 12 characters")
+    with database() as db:
+        db.execute("UPDATE users SET password_hash=? WHERE id=1", (PASSWORDS.hash(password),))
+        db.execute("DELETE FROM sessions")
+    issue_session(response, 1, True)
+    return {"ok": True}
+
+
+@app.post("/api/account/upload-keys", dependencies=[Depends(owner)])
+async def create_upload_key(request: Request):
+    data = await request.json()
+    name = str(data.get("name", "Pocket gateway")).strip()[:64] or "Pocket gateway"
+    token = secrets.token_hex(32)
+    key_id = uuid4().hex
+    with database() as db:
+        db.execute("INSERT INTO upload_keys(id,name,token_hash,prefix,created) VALUES (?,?,?,?,?)",
+                   (key_id, name, digest(token), token[:8], time.time()))
+    return {"id": key_id, "name": name, "key": token}
+
+
+@app.post("/api/account/upload-keys/{key_id}/revoke", dependencies=[Depends(owner)])
+def revoke_upload_key(key_id: str):
+    with database() as db:
+        changed = db.execute("UPDATE upload_keys SET revoked=? WHERE id=? AND revoked IS NULL",
+                             (time.time(), key_id))
+    if not changed.rowcount:
+        raise HTTPException(404, "Active upload key not found")
     return {"ok": True}
 
 
@@ -201,7 +336,12 @@ def health():
 
 @app.post("/api/recordings")
 async def upload(request: Request):
-    if not hmac.compare_digest(request.headers.get("authorization", "").encode(), ("Bearer " + UPLOAD).encode()):
+    supplied = request.headers.get("authorization", "")
+    token = supplied[7:] if supplied.startswith("Bearer ") else ""
+    with database() as db:
+        upload_key = db.execute("SELECT 1 FROM upload_keys WHERE token_hash=? AND revoked IS NULL",
+                                (digest(token),)).fetchone() if token else None
+    if not upload_key:
         owner(request)
     name = Path(unquote(request.headers.get("X-Filename", "recording.mp3"))).name
     ext = Path(name).suffix.lower()

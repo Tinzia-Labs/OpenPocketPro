@@ -24,6 +24,11 @@ struct Clip: Codable, Hashable {
 }
 
 enum Wire {
+    // The advertised local name and CoreBluetooth's cached name can differ.
+    static func pocketName(advertised: String?, cached: String?) -> String? {
+        [advertised, cached].compactMap { $0 }.first { $0.uppercased().hasPrefix("PKT01") }
+    }
+
     static let limit = 256 * 1024 * 1024
     static let marker = Data([0xba, 0x5a, 2, 0x8f, 4, 0xba, 0x5a, 2, 0x8f, 4])
     static func validKey(_ key: String) -> Bool {

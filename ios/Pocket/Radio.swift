@@ -33,6 +33,9 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
     private var buffer: BLEBuffer?
     private var interrupted = false
     private var scanning = false
+    @Published private(set) var findingPocket = false
+    private var discoveryTimeout: Task<Void, Never>?
+    private(set) var localNames = [UUID: String]()
     private var socket: NWConnection?
     private var restored: CBPeripheral?
     var onRestore: (() -> Void)?
@@ -40,8 +43,8 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
     private var watching = false
     func watch() {
         guard peer == nil, selected != nil else { return }
-        watching = true
         scan()
+        watching = true
     }
     func stopWatch() {
         if watching { stopScan() }
@@ -116,7 +119,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             transport = nil
         }
         UserDefaults.standard.set(id.uuidString, forKey: "peer")
-        UserDefaults.standard.set(p.name ?? "Pocket", forKey: "deviceName")
+        UserDefaults.standard.set(localNames[id] ?? p.name ?? "Pocket", forKey: "deviceName")
         candidate = nil
     }
     func activate() {
@@ -126,20 +129,39 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
                 options: [CBCentralManagerOptionRestoreIdentifierKey: "com.tinzia.pocket.central"])
         }
     }
-    func scan() {
+    func scan(forSetup: Bool = false) {
+        if scanning { stopScan() }
         activate()
+        findingPocket = forSetup
         scanning = true
         nearby.removeAll()
+        localNames.removeAll()
         discovered = nil
         if power == .poweredOn { beginScan() }
     }
     private func beginScan() {
-        central?.scanForPeripherals(withServices: [CBUUID(string: "5536"), CBUUID(string: "2222")])
+        guard scanning, power == .poweredOn else { return }
+        // A foreground setup scan can find a PKT01 even when the advertisement
+        // omits the service UUIDs. Keep background discovery service-filtered.
+        let services = [CBUUID(string: "5536"), CBUUID(string: "2222"), service]
+        central?.scanForPeripherals(withServices: findingPocket ? nil : services)
+        if findingPocket {
+            discoveryTimeout?.cancel()
+            discoveryTimeout = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                guard let self, findingPocket else { return }
+                discovered = !nearby.isEmpty
+                stopScan()
+            }
+        }
     }
     func stopScan() {
+        discoveryTimeout?.cancel()
+        discoveryTimeout = nil
+        findingPocket = false
         watching = false
         scanning = false
-        central?.stopScan()
+        if power == .poweredOn { central?.stopScan() }
     }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         power = central.state
@@ -147,6 +169,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             if scanning { beginScan() }
             if restored != nil { onRestore?() }
         } else {
+            discoveryTimeout?.cancel()
             interrupted = true
             connected = false
             discoveredPeer = nil
@@ -183,8 +206,11 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         _ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
-        let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? p.name ?? ""
-        guard name.hasPrefix("PKT01") || p.identifier == selected else { return }
+        guard scanning else { return }
+        let name = Wire.pocketName(
+            advertised: advertisementData[CBAdvertisementDataLocalNameKey] as? String, cached: p.name)
+        guard name != nil || p.identifier == selected else { return }
+        if let name { localNames[p.identifier] = name }
         nearby[p.identifier] = p
         if RSSI.intValue != 127 { signals[p.identifier] = RSSI.intValue }
         if p.identifier == selected {

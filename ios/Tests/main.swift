@@ -7,6 +7,12 @@ func reject<T>(_ block: () throws -> T) {
     } catch {}
 }
 let day = "2026-03-28"
+precondition(Wire.pocketName(advertised: "PKT01_Test", cached: nil) == "PKT01_Test")
+precondition(Wire.pocketName(advertised: "", cached: "pkt01_Test") == "pkt01_Test")
+precondition(Wire.pocketName(advertised: "Headphones", cached: nil) == nil)
+precondition(Wire.pocketName(advertised: nil, cached: nil) == nil)
+precondition(Wire.pocketName(advertised: "OtherPKT01", cached: "Pocket") == nil)
+print("PASS · Pocket discovery name matching and unrelated device exclusion")
 let events = Wire.messages(Data("MCU&STA&PH260328001919\0MCU&STO\r\n".utf8))
 precondition(events == [["STA", "PH260328001919"], ["STO"]])
 let entries = Wire.messages(Data("MCU&DIRS&2026-03-28\0MCU&DIRS_SUM&001".utf8))

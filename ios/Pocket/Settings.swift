@@ -274,6 +274,9 @@ struct Wizard: View {
     @State private var generate = false
     @State private var libraryOnly = true
     @State private var deviceKey = ""
+    @FocusState private var editingDeviceKey: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var triedScan = false
     @State private var step = 0
     @State private var pending = false
     @State private var error: String?
@@ -311,12 +314,13 @@ struct Wizard: View {
                     }
                     Button("Finish setup") { finish() }.buttonStyle(.borderedProminent)
                 }
-                if pending { ProgressView("Checking…") }
+                if pending && step != 1 { ProgressView("Checking…") }
             }.screen().navigationTitle(headings[step])
                 .toolbar {
                     if step > 0 {
                         Button("Back") {
                             radio.stopScan()
+                            triedScan = false
                             error = nil
                             step -= 1
                         }.disabled(pending)
@@ -327,6 +331,12 @@ struct Wizard: View {
             #if os(iOS)
                 .textInputAutocapitalization(.never)
             #endif
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background && radio.findingPocket {
+                    radio.stopScan()
+                    triedScan = false
+                }
+            }
             .onDisappear { radio.stopScan() }.interactiveDismissDisabled(pending)
     }
     var account: some View {
@@ -381,20 +391,57 @@ struct Wizard: View {
                     "Wait until the Mac releases Pocket. Use the existing 16-character session key from the Mac. Leave blank to reuse a saved key on this phone."
                 )
                 SecureField("Pocket session key", text: $deviceKey)
-                Button("Allow Bluetooth and scan") { radio.scan() }.disabled(pending)
-                if radio.power == .unauthorized { Text("Allow Bluetooth in Settings.") }
-                if radio.power == .poweredOff { Text("Turn Bluetooth on.") }
+                    .focused($editingDeviceKey).submitLabel(.done)
+                    .onSubmit { editingDeviceKey = false }
+                Button {
+                    editingDeviceKey = false
+                    error = nil
+                    if radio.findingPocket && radio.power == .poweredOn {
+                        radio.stopScan()
+                        triedScan = false
+                    } else {
+                        triedScan = true
+                        radio.scan(forSetup: true)
+                    }
+                } label: {
+                    Text(radio.findingPocket && radio.power == .poweredOn ? "Stop scan"
+                         : triedScan ? "Scan again" : "Allow Bluetooth and scan")
+                        .frame(maxWidth: .infinity, minHeight: Pal.touch)
+                }.buttonStyle(.borderedProminent).disabled(pending)
+                if pending {
+                    ProgressView("Connecting to Pocket…")
+                } else if triedScan {
+                    switch radio.power {
+                    case .unauthorized:
+                        Text("Allow OpenPocketPro in Settings → Privacy & Security → Bluetooth.")
+                    case .poweredOff:
+                        Text("Turn on Bluetooth in iPhone Settings.")
+                    case .unsupported:
+                        Text("Bluetooth Low Energy is unavailable on this device.")
+                    case .poweredOn:
+                        if !radio.nearby.isEmpty {
+                            Text("Select your Pocket below to check the session key.")
+                        } else if radio.findingPocket {
+                            ProgressView("Scanning for Pocket…")
+                        } else {
+                            Text("No Pocket found. Keep it close, stop recording and disconnect other Pocket apps or the Mac gateway. Then scan again.")
+                        }
+                    default:
+                        ProgressView("Waiting for Bluetooth…")
+                    }
+                }
                 ForEach(radio.nearby.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
                     Button(
-                        (radio.nearby[id]?.name ?? "Pocket") + " · "
+                        (radio.localNames[id] ?? radio.nearby[id]?.name ?? "Pocket") + " · "
                             + (radio.signals[id].map { "\($0) dBm" } ?? "Unknown signal")
                     ) {
+                        editingDeviceKey = false
                         Task {
                             pending = true
                             error = nil
                             defer { pending = false }
                             do {
-                                try radio.choose(id, deviceKey)
+                                try radio.choose(id, deviceKey.trimmingCharacters(in: .whitespacesAndNewlines))
                                 model.remaining = nil
                                 radio.stopScan()
                                 await model.sync(checkOnly: true)

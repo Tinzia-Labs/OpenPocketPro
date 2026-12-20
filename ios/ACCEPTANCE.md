@@ -7,10 +7,12 @@
 | Check | Observed outcome |
 | --- | --- |
 | Build | Xcode 27.3. Unsigned device Debug and Release and simulator builds passed. No simulator runtime test. |
-| Device | Xcode identified the USB iPhone running iOS 27.2.1 and provisioned one device with the Personal Team. The build paused while signing the debug library, including on retry. Installation and first launch are unconfirmed. |
+| Signing | Xcode completed the signed arm64 Debug build at 02:44 Central using the Personal Team. The profile expires December 27 at 01:48 Central. The built app declares `bluetooth-central`. A separate command-line signature check returned `CSSMERR_TP_NOT_TRUSTED`. |
+| Physical installation | Passed on the USB iPhone running iOS 27.2.1. After the owner enabled Developer Mode and restarted, Xcode prepared the phone and reported “Successfully installed” for the signed app. |
+| First launch | iOS blocked Xcode's launch because the Developer App certificate was untrusted. Device approval and a successful launch are pending. |
 | Recovery on disk | Swift tests passed with synthetic audio and the app's file store. Interrupted staging before audio leaves the item eligible for download. Complete staged audio returns to the queue once across repeated loads. Corruption and a bad receipt retain the file. A matching receipt persists before cleanup. |
 | Local integration | Swift decoded responses from the lab smoke suite and tested BLE framing, Wi-Fi framing, encrypted cache and transcript seeks. The in-process API test used a temporary database, mock inference and a stand-in password verifier. It did not test production credentials or a physical radio. |
-| Live server | Health and authenticated system, timeline, conversation, people, voices, organizer, preferences and processing reads succeeded in the browser. The sampled conversation had 20 segments from one file. No phone gateway was reporting. The active Bluetooth gateway reported zero pending and a last error of OSError. Seven of ten recordings were ready. Two transcription jobs reported HTTP 500 and one recording summary reported ValueError. A separate conversation summary returned to ValueError after a retry. These failures predate phone testing. |
+| Live server | Health and authenticated system, timeline, conversation, people, voices, organizer, preferences and processing reads succeeded in the browser. The sampled conversation had 20 segments from one file. Before installation the Mac gateway was running and no phone gateway was reporting. The active Bluetooth gateway reported zero pending and a last error of OSError. Seven of ten recordings were ready. Two transcription jobs reported HTTP 500 and one recording summary reported ValueError. A separate conversation summary returned to ValueError after a retry. These failures predate phone testing. |
 
 ## Physical tests still to run
 

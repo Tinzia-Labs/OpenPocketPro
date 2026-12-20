@@ -18,6 +18,12 @@ class MockAI(BaseHTTPRequestHandler):
             assert b"large-v3-turbo" in body
             result = {"text": "Review the zebra draft.", "segments": [
                 {"start": 0.0, "end": 1.0, "text": "Review the zebra draft."}]}
+        elif self.path == "/api/chat":
+            request = json.loads(body)
+            assert request["think"] is False and request["stream"] is False
+            assert "Spanish" in request["messages"][0]["content"]
+            assert "zebra" in request["messages"][1]["content"]
+            result = {"message":{"content":json.dumps({"translation":"Revisa el borrador de la cebra."})}}
         elif self.path == "/v1/diarize":
             assert self.headers.get("Authorization", "").startswith("Bearer ")
             result = {"segments": [{"start": 0.0, "end": 1.0, "speaker_id": "SPEAKER_00",
@@ -65,6 +71,8 @@ def check():
         key = c.post(base, headers=gateway, content=audio).json()["id"]
         assert c.post(base, headers=gateway, content=audio).json()["id"] == key
         url = base + "/" + key
+        assert c.get(url + "/studio", headers=gateway).status_code == 401
+        assert c.post(url + "/studio/translate", headers=gateway).status_code == 401
         assert c.get(url + "/audio").status_code == 401
         assert c.post(url + "/diarize").status_code == 401
         assert c.get(url + "/diarization").status_code == 401
@@ -114,6 +122,19 @@ def check():
         rerun = c.post(url + "/diarize",headers={"X-Pocket":"1"}).json()
         assert c.get(url).json()["speaker_groups"][0]["person"]["id"]==mike["id"]
         run_id=rerun["id"]
+        events = c.get(url + "/studio")
+        assert events.headers["content-type"].startswith("text/event-stream")
+        assert "no-store" in events.headers["cache-control"]
+        saved = json.loads(events.text.removeprefix("data: "))
+        assert saved["stage"] == "ready" and saved["labels"]["SPEAKER_00"] == "Mike"
+        assert saved["segments"][0]["speakers"] == ["SPEAKER_00"]
+        assert saved["summary"]["summary"] == "Review requested."
+        assert not saved["languages"] and "embedding" not in events.text
+        translate_url = url + "/studio/translate"
+        params = {"source":saved["source"],"ordinal":0,"language":"Spanish"}
+        with_headers = {"X-Pocket":"1"}
+        assert c.post(translate_url,params=params).status_code == 403
+        assert c.post(translate_url,params=params,headers=with_headers).status_code == 400
         assert mike["name"] == "Mike" and mike["sample_count"] == 1
         with database() as db:
             db.execute("""INSERT INTO speaker_assignments
@@ -183,6 +204,15 @@ def check():
                 break
             time.sleep(.1)
         assert c.get(url).json()["status"]=="ready"
+        from unittest.mock import patch
+        with patch.dict(os.environ,LLM_BASE_URL=os.environ["LLM_BASE_URL"].removesuffix("/v1"),
+                        LLM_API_STYLE="ollama"):
+            assert c.post(translate_url,params=params,headers=with_headers).status_code == 409
+            state = json.loads(c.get(url+"/studio").text.removeprefix("data: "))
+            params["source"] = state["source"]
+            assert c.post(translate_url,params=params,headers=with_headers).json()["translation"].startswith("Revisa")
+        with patch.dict(os.environ,LLM_BASE_URL="https://api.example.com",LLM_API_STYLE="ollama"):
+            assert c.post(translate_url,params=params,headers=with_headers).status_code == 400
         assert c.post("/api/logout", headers={"X-Pocket":"1"}).is_success
         assert c.get(url).status_code == 401
     update(key, status="transcribing", retry_at=time.time() + 100)

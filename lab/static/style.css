@@ -92,3 +92,36 @@ audio{display:block;margin:0}
 #words{scroll-margin-top:80px}
 .speaker-turn small{color:#804a05}
 @media(max-width:410px){nav button{font-size:12px}header{padding-inline:10px;gap:6px}header small{display:none}main{padding-inline:12px}}
+
+/* Optional recording studio */
+#studio h1{margin-bottom:4px}
+#studio-name{margin:0 0 16px}
+#studio .console{border-radius:20px;background:#103639;color:#fff;padding:16px}
+#studio .console canvas{display:block;width:100%;margin:12px 0;background:#092d30;border-radius:10px}
+#studio .console input{margin:0;accent-color:#a5f2c7;padding:0;background:none;border:none;touch-action:pan-y}
+#studio .console .row{gap:6px}
+#studio .console button,#studio .console select{color:#123a3a;padding:8px 12px}
+#studio .console p{font-size:14px;color:#c2ded9;margin:12px 0 0}
+#studio-mode{color:#b4f5c7}
+#studio-time,.cue{font:600 13px ui-monospace,monospace}
+#studio-play{min-width:74px;background:#a5f2c7}
+#studio-state{font-weight:650;margin:16px 0 8px}
+#studio-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:20px}
+.stage{display:grid;gap:4px;background:#e3efe8;border-radius:12px;padding:12px;font-size:14px}
+.stage span{color:#145e52;text-transform:capitalize}
+#studio-error:not(:empty){background:#ffebc8;border-radius:10px;padding:12px}
+#studio h2{margin:0}
+#studio-language{font-size:16px}
+#studio-lines{position:relative;max-height:42vh;overflow-y:auto;background:white;border:1px solid #d5ddd6;border-radius:14px}
+#studio-lines:not(:has(.studio-line)){padding:14px}
+.studio-line{display:flex;align-items:start;gap:8px;padding:14px 8px;border-bottom:1px solid #e6eae8}
+.studio-line strong{font-size:13px;color:#145e52}
+.studio-line.current{background:#daf3e6;box-shadow:inset 4px 0 #116556}
+#studio .cue,#studio .translate{color:#116556;padding:4px 7px}
+#studio .translate{margin-top:6px;font-size:14px}
+.translation{color:#315e78}
+.studio-result{background:#fff;border:1px solid #d5ddd6;border-radius:14px;margin:12px 0;padding:16px}
+.studio-result h3,.studio-result p{margin:0}
+.studio-result p{margin-top:8px}
+.studio-result.overview{background:#e3efe8}
+@media(max-width:410px){.stage{font-size:13px;padding:8px}#studio .console{padding:12px}}

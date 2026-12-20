@@ -2,14 +2,16 @@ const $ = id => document.getElementById(id)
 const base = '/api/recordings'
 const audio = document.querySelector('audio')
 let key = '', offset = 0, generation = 0, speakerGroups = new Map(), pendingAudioSeek = null
-let transcriptSegmentNodes = []
+let transcriptSegmentNodes = [], closeStudio = null
+const openStudio = id => { location.hash = "studio-"+id }
 const error = e => { $('message').textContent = e.message }
 function view(page) {
-  for (const name of ['setup','login','library','detail','settings','people','jobs']) $(name).hidden = name !== page
+  if (page!=='studio' && closeStudio) { closeStudio(); closeStudio=null }
+  for (const name of ['setup','login','library','detail','settings','people','jobs','studio']) $(name).hidden = name !== page
   if (page !== 'settings') { $('new-key').hidden = true; $('new-key').textContent = '' }
   $('tabs').hidden = $('lock').hidden = ['setup','login'].includes(page)
   for (const [id,target] of Object.entries({home:'library',jobs:'jobs',people:'people',settings:'settings'}))
-    $(id+'-link').classList.toggle('active',target===page || (id==='home' && page==='detail'))
+    $(id+'-link').classList.toggle('active',target===page || (id==='home' && page==='detail') || (id==='jobs' && page==='studio'))
   if (page !== 'detail') playlist = []
   if (page !== 'detail' && audio.hasAttribute('src')) {
     audio.removeAttribute('src')
@@ -196,6 +198,15 @@ async function changeSpeaker(group, person) {
 }
 async function refresh() {
   const seq = ++generation
+  if (/^#studio-[a-f0-9]{64}$/.test(location.hash)) {
+    const id=location.hash.slice(8)
+    const {mount}=await import('/studio.js')
+    if (seq!==generation) return
+    if (closeStudio) closeStudio()
+    view('studio')
+    closeStudio=mount($('studio'),id,{el,button,api,audioClock,expired:()=>view('login')})
+    return
+  }
   if (location.hash==='#jobs') return dashboard(seq)
   if (location.hash==='#people') return openPeople(seq)
   if (location.hash==='#settings') return openSettings(seq)
@@ -204,7 +215,7 @@ async function refresh() {
     const r = await api(base + '/' + key)
     if (seq !== generation) return
     playlist = []
-    $('chapter-actions').replaceChildren()
+    $('chapter-actions').replaceChildren(button('Processing Studio',()=>openStudio(key)))
     $('words').classList.remove('editing')
     $('name').textContent = r.name
     $('status').textContent = recorded(r) + ' · ' + recordingStatus(r)
@@ -631,7 +642,7 @@ async function chapter(id,seq) {
       controls.append(button('Audio & speakers · '+files.size,()=>{
         pendingAudioSeek={id:p.recording,start:p.start}
         location.hash=p.recording
-      }))
+      }),button('Studio · '+files.size,()=>openStudio(p.recording)))
     }
     let part=playlist.at(-1)
     if (part?.id!==p.recording) {
@@ -707,6 +718,7 @@ async function dashboard(seq,poll=false) {
         r.speech_duration && audioClock(r.speech_duration)+' speech',r.stt_model,
         metrics.processing_seconds && metrics.processing_seconds.toFixed(1)+'s transcription',
         r.llm_model,r.diarizer,r.speakers && 'Speakers '+r.speakers,r.speaker_error,r.embedding_error].filter(Boolean).join(' · ')))
+    card.append(button('Processing Studio',()=>openStudio(r.id),'studio-link'))
     if(['ready','failed'].includes(r.status) && r.speakers!=='running') {
       const group=el('div',null,'row')
       for(const [label,action] of [['Transcript','transcript'],['Speakers','diarize'],['Summary','summary'],['All','full']]) {

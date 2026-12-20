@@ -1,6 +1,6 @@
 """Single-process private Pocket library and durable inference worker."""
 import asyncio
-from . import daily
+from . import daily, studio
 import collections
 import hashlib
 import hmac
@@ -1250,4 +1250,5 @@ def retry(key: str, full: bool = False, mode: str = "automatic", transcript_only
 
 
 daily.register(app, database, owner)
+studio.register(app, database, owner)
 app.mount("/", StaticFiles(directory=STATIC, html=True))

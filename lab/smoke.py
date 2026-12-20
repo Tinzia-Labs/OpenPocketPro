@@ -64,6 +64,8 @@ def check():
     with TestClient(app, base_url="https://testserver") as c:
         assert c.get("/api/timeline").status_code == 401
         assert c.get("/api/organizer").status_code==401
+        assert c.get("/api/preferences").status_code==401
+        assert c.get("/api/system").status_code==401
         assert c.post("/api/search",json={"q":"test"}).status_code==401
         assert c.get("/api/processing").status_code == 401
         assert c.get("/api/voices").status_code == 401
@@ -98,6 +100,17 @@ def check():
         assert report.is_success
         account = c.get("/api/account").json()
         assert account["gateway_reports"][0]["last_error"] == "TimeoutError"
+        headers = {"X-Pocket":"1"}
+        assert c.get("/api/system").json()["design"]["sections"]==["Today","Journal","Tasks","Memory","Settings"]
+        assert c.post("/api/preferences?mode=dark",headers=headers).json()=={"appearance":"dark"}
+        assert c.get("/api/preferences").json()["appearance"]=="dark"
+        kid = account["upload_keys"][0]["id"]
+        assert c.post(f"/api/devices/{kid}/sync?mode=bluetooth",headers=headers).is_success
+        report = c.post("/api/gateway/status",headers=gateway,json={
+            "status":"running","firmware":"1.8","used_mb":100,"total_mb":4096,"preference":"auto"})
+        assert report.json()["preference"]=="bluetooth"
+        device = c.get("/api/processing").json()["gateways"][0]
+        assert device["firmware"]=="1.8" and device["applied"]=="auto" and device["preference"]=="bluetooth"
         cookie = c.cookies.get("__Host-pocket")
         assert cookie
         assert len(c.get(base).json()) == 1
@@ -226,6 +239,8 @@ def check():
             folder = Path(os.environ["POCKET_TEST_RESPONSES"])
             folder.mkdir(parents=True, exist_ok=True)
             for name, value in {"timeline": page, "voices": {"items": [voice], "more": False},
+                                "organizer":c.get("/api/organizer").json(), "system":c.get("/api/system").json(),
+                                "preferences":c.get("/api/preferences").json(), "studio":saved,
                                 "people": [mike], "conversation": c.get(chapter).json(),
                                 "search": c.post("/api/search", json={"q":"skating"},headers=with_headers).json(),
                                  "processing": c.get("/api/processing").json()}.items():
@@ -242,6 +257,19 @@ def check():
             time.sleep(.1)
         assert all(day["overview"]=="Review requested." for day in days())
         assert {"summary","digest"} <= {r["kind"] for r in search_for("requested")}
+        # Duplicate commitments share a review, without inventing a due date.
+        with database() as db:
+            claim = {"commitment":"Check specs.","segment_ids":["S1"],"due":"on Friday"}
+            action = {"action":"Check specs","segment_ids":["S1"],"due":"on Friday"}
+            evidence = {"summary":"Review requested.","commitments":[claim],"action_items":[action]}
+            db.execute("UPDATE conversations SET summary=? WHERE active=1",(json.dumps(evidence),))
+        def commitments():
+            return [i for i in c.get("/api/organizer").json()["items"] if i["text"].startswith("Check specs")]
+        entry, = commitments()
+        assert len(entry["sources"])>=2 and entry["due"] is None and entry["state"]=="suggested"
+        entry["state"]="dismissed"
+        assert c.post("/api/entries",json=entry,headers=with_headers).is_success
+        assert commitments()[0]["state"]=="dismissed"
         assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
         assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success
@@ -265,7 +293,7 @@ def check():
     update(key, status="transcribing", retry_at=time.time() + 100)
     with TestClient(app) as c, database() as db:
         assert db.execute("select status from recordings").fetchone()[0] == "queued"
-    print("PASS · auth, upload, diarization, People enrollment/suggestions/merge/split, inference, retry, recovery")
+    print("PASS · auth, upload, diarization, People enrollment/suggestions/merge/split, inference, retry, recovery, entries, devices, FTS5, Studio")
 
 
 if __name__ == "__main__":

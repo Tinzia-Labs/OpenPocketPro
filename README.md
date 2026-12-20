@@ -117,9 +117,22 @@ Keep `POCKET_SETUP_KEY` and `POCKET_UPLOAD_KEY` separate. The setup key is
 bootstrap-only and can be removed from the server environment after setup.
 Automated gateways use upload keys, never the administrator password.
 
+## Web and client integration
+
+See the [authenticated API](docs/API.md), [design system](docs/DESIGN_SYSTEM.md),
+[shared tokens](lab/static/tokens.json) and [native client handoff](docs/IOS_HANDOFF.md).
+
+**Today** combines the local briefing, recent conversations and review queues.
+Use **Tasks** to accept or dismiss suggested commitments and **Memory** to
+review facts and people. Select **Search everything** or press Command-K or
+Control-K to find quoted phrases, filter by date and participant, and play
+timestamped matches. **Settings → Processing Studio** displays actual job
+events or replays saved results against the original audio. Translations are
+requested one segment at a time and remain on the server.
+
 ## Daily use
 
-Open **Timeline** to browse local days and play a conversation. Search matches
+Open **Journal** to browse local days and play a conversation. Search matches
 transcripts, titles, summaries, confirmed people and filenames. Pick a transcript
 line to hear the original. Split before a later line or merge with the preceding
 conversation on the same day. Edits are stored as offsets in the source audio
@@ -134,7 +147,7 @@ forward unambiguous speaker corrections based on turn overlap. Review uncertain
 groups again before identifying them.
 
 Titles and summaries run automatically. Expand the daily digest for a local
-overview, conversation links, decisions and follow-ups. **Processing** shows
+overview, conversation links, decisions and follow-ups. **Settings → Processing queue & history** shows
 jobs, errors, timing, gateway activity and model choices. Choose Large V3 or
 Turbo and use `POCKET_LOCAL_MODELS` for a comma-separated list of additional
 installed local summary models. Selections apply to future work.
@@ -184,7 +197,7 @@ attempts to rejoin the previous network and retries remaining files over
 Bluetooth if Wi-Fi transfer fails. If the Mac stays offline, reconnect it to
 the usual network. Verified downloads stay on disk and retry upload on the
 next pass. The agent checks the server's SHA-256 receipt before marking a file
-sent. Check **Processing** for the last device contact, battery when reported,
+sent. Check **Settings → Pocket & gateways** for the last device contact, battery when reported,
 transfer method, pending uploads, errors and last verified synchronization.
 
 ## Operations and limits

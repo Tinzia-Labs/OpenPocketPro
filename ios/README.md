@@ -2,6 +2,20 @@
 
 Experimental SwiftUI client for iOS 17+. Hardware acceptance is pending. Leave the Mac gateway installed until the phone passes the checks below.
 
+## Sections
+
+The app follows the web library's five sections ([DESIGN_SYSTEM.md](../docs/DESIGN_SYSTEM.md)). Search and a compact Pocket battery indicator appear on every signed-in page.
+
+| Tab | Contents |
+| --- | --- |
+| Today | Briefing for the library's current local day, sync and processing state, review counts, priorities, today's conversations |
+| Journal | Days of conversations. Filter by bookmark, participant or day. Detail has Summary and Transcript views, cited evidence that plays the original audio, split, merge, bookmark, title, regenerate and speaker correction |
+| Tasks | Open, suggested, waiting, completed and dismissed entries. A reported deadline stays separate until you set one |
+| Memory | Review (voice matches, suggested memories), Saved memories by category, and People (samples, relationship, rename, merge, delete, history) |
+| Settings | Library sign-in, appearance (saved on the server), Pocket dashboard and health checks, transfer options, processing status, offline storage, link to the web app |
+
+Search uses `POST /api/search` with participant ID and inclusive dates. The app reads the API in [docs/API.md](../docs/API.md) and adds no server endpoints. `ios/Pocket/tokens.json` is a copy of `lab/static/tokens.json`. The test suite fails if they differ.
+
 ## Installation
 
 1. Install full [Xcode](https://apps.apple.com/us/app/xcode/id497799835) with iOS support. Open it and complete initial setup. No simulator runtime is required for a physical build. In Xcode Settings, sign in to Apple Accounts. Select your free Personal Team under Signing & Capabilities in the OpenPocketPro target. Use a unique bundle identifier if necessary and keep it stable across reinstalls.
@@ -20,7 +34,7 @@ Automatic tries Wi-Fi for known firmware 1.7/1.8 with battery above 10% in the f
 
 Background sync uses service-filtered CoreBluetooth scans, restoration and file-backed background URLSession uploads. iOS may suspend the process, coalesce discoveries or cancel work after a force-quit. Timers only run when scheduled. Reopen after a force-quit or restart and unlock before retrying. See [Bluetooth background processing](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html) and [background sessions](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background(withidentifier:)).
 
-The last 40 timeline and opened conversation responses share an encrypted cache. Offline access is read-only. Search, edits, voice review, fresh audio and reprocessing require the server. Playback downloads the original to protected temporary storage and removes it on leaving the view or next launch. Regenerating a transcript reprocesses each source recording and can change conversation boundaries. The server anchors title overrides to the first source segment.
+The timeline, organizer (tasks and memories), people and the last 39 opened conversations share an encrypted cache. Offline access is read-only and refreshes when the connection returns. Search, edits, voice review, fresh audio and reprocessing require the server. Playback downloads the original to protected temporary storage and removes it on leaving the view or next launch. Regenerating a transcript reprocesses each source recording and can change conversation boundaries. The server anchors title overrides to the first source segment.
 
 ## Local checks
 
@@ -29,7 +43,7 @@ From the repository root with lab dependencies installed, run the following agai
 ```sh
 fixtures=$(mktemp -d)
 POCKET_TEST_RESPONSES="$fixtures" python3 -m lab.smoke
-swiftc ios/Pocket/Protocol.swift ios/Pocket/Server.swift ios/Tests/main.swift -o "$fixtures/check"
+swiftc ios/Pocket/Protocol.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Tests/main.swift -o "$fixtures/check"
 "$fixtures/check" "$fixtures/"
 plutil -lint ios/Info.plist ios/OpenPocketPro.xcodeproj/project.pbxproj
 xcodebuild -project ios/OpenPocketPro.xcodeproj -scheme OpenPocketPro -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
@@ -48,4 +62,7 @@ All rows are **untested**. Record only build/OS versions, timing, byte counts, r
 | Wi-Fi | Test another recording with Wi-Fi manual retry. Record permission, join latency, KiB/s and upload after normal connectivity returns. Then deny the join in Automatic and confirm Bluetooth retry. |
 | Interruption | Walk out of BLE range mid-download, reconnect and verify one intact receipt. Disable internet during upload and restore it. Confirm pending work drains once. |
 | Background | Independently test lock during discovery, BLE transfer and upload. Test force-quit and reboot with a pending file. Record what completes while locked versus after unlock and relaunch. |
+| Five sections | In Light, Dark and System appearance with large Dynamic Type and VoiceOver, check each tab, the search sheet and the Pocket battery indicator. Change appearance on the phone and confirm the web app follows |
+| Tasks and memory | Accept, complete, wait on and dismiss a suggestion. Set a due date and confirm the reported date stays separate. Confirm a voice match after listening. Merge and delete a test person |
+| Gateway preference | Request Bluetooth only in the web app. Confirm the phone switches on its next heartbeat and reports it as applied. Confirm firmware and used/total MB appear in the library report only when Pocket answered |
 | Native library | Edit title, regenerate summary, review a speaker, compare history with web, seek within a multi-file conversation, then open recent details offline. Reconnect, clear cache and verify pending audio survives. |

@@ -65,4 +65,118 @@ if CommandLine.arguments.count > 1 {
     precondition(
         !page.days.isEmpty && conversation.sources.count > 1 && !people.isEmpty && !voices.items.isEmpty)
     print("PASS · server timeline, multi-file conversation, people, voices, processing")
+    // Contract v1: organizer, gateways, preferences, system and the shared design tokens.
+    let organizer = try fixture(Organizer.self, "organizer")
+    precondition(!organizer.items.isEmpty && organizer.items.allSatisfy { ["task", "memory"].contains($0.kind) })
+    let board = try fixture(Board.self, "processing")
+    precondition(board.gateways.first?.preference == "bluetooth" && board.gateways.first?.applied == "auto")
+    precondition(board.gateways.first?.total_mb == 4096 && board.models?.stt != nil)
+    let system = try fixture(SystemInfo.self, "system")
+    precondition(system.timezone == "America/Chicago" && system.retention == "indefinite")
+    let prefs = try fixture(Prefs.self, "preferences")
+    precondition(prefs.appearance == "dark")
+    precondition(page.days.allSatisfy { $0.digest != nil && $0.actions != nil })
+    precondition(conversation.parts.allSatisfy { $0.who.count >= 0 && $0.epoch != nil } && conversation.duration != nil)
+    // The bundled tokens must match both the web source file and the server's design object.
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let web = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("lab/static/tokens.json"))) as! NSDictionary
+    let bundled = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("ios/Pocket/tokens.json"))) as! NSDictionary
+    let served = (try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1] + "system.json"))) as! [String: Any])["design"] as! NSDictionary
+    precondition(web.isEqual(bundled) && web.isEqual(served))
+    let tokens = try JSONDecoder().decode(Tokens.self, from: Data(contentsOf: root.appendingPathComponent("ios/Pocket/tokens.json")))
+    precondition(tokens.sections == ["Today", "Journal", "Tasks", "Memory", "Settings"] && tokens.touch == 44)
+    print("PASS · organizer, gateway report, system, preferences, bundled design tokens")
 }
+
+// No Keychain writes or real recordings in the command-line suite.
+func checkOfflineLibrary() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var key = ""
+    let cache = Offline(namespace: origin.scope, root: root, readKey: { key }, writeKey: { key = $0 })
+    let timeline = Data("private timeline".utf8)
+    try cache.save(timeline, path: "/api/timeline")
+    let organizer = Data("private tasks".utf8)
+    try cache.save(organizer, path: "/api/organizer")
+    try cache.save(Data("private people".utf8), path: "/api/people")
+    for i in 0..<41 {
+        let data = Data("""
+            {"id":"\(i)","start":"2026-03-28T00:19:19","title":"Private title \(i)","status":"ready",
+             "summary":{"summary":"Private summary"},"parts":[]}
+            """.utf8)
+        let detail = try JSONDecoder().decode(Conversation.self, from: data)
+        try cache.save(data, path: "/api/conversations/\(i)", detail: detail)
+    }
+    let recent = cache.recent()
+    precondition(recent.count == 39 && recent.first?.id == "40" && recent.last?.id == "2")
+    reject { try cache.read("/api/conversations/1") }
+    let (restored, _) = try cache.read("/api/timeline")
+    precondition(restored == timeline)
+    // Tasks, memories and people stay readable offline however many conversations rotate through.
+    let (kept, _) = try cache.read("/api/organizer")
+    precondition(kept == organizer && (try? cache.read("/api/people")) != nil)
+    for file in try FileManager.default.contentsOfDirectory(at: cache.folder, includingPropertiesForKeys: nil) {
+        let bytes = try Data(contentsOf: file)
+        precondition(bytes.range(of: Data("Private".utf8)) == nil && file.lastPathComponent.count == 64)
+    }
+    let source = recent[0].path
+    let copy = try Data(contentsOf: cache.file(source))
+    try copy.write(to: cache.file(recent[1].path))
+    reject { try cache.read(recent[1].path) }
+    try cache.remove(source)
+    precondition(cache.recent().count == 38)
+    try cache.clear()
+    precondition(key.isEmpty && cache.recent().isEmpty && !FileManager.default.fileExists(atPath: cache.folder.path))
+}
+try checkOfflineLibrary()
+print("PASS · encrypted recent index, eviction, timeline retention, path binding and clearing")
+
+let match = try JSONDecoder().decode(Matches.self, from: Data("""
+    {"results":[{"kind":"segment","title":"Test","target":"sample","day":"2026-03-28",
+    "recording":"second","start":0,"snippet":"Test"}],"more":false}
+    """.utf8)).results[0]
+let multi = try JSONDecoder().decode(Conversation.self, from: Data("""
+    {"id":"sample","start":"2026-03-28","title":"Test","status":"ready","summary":{},"parts":[
+    {"recording":"first","file":"1","local":"","text":"A","start":0,"speakers":[],"uncertain":0},
+    {"recording":"second","file":"2","local":"","text":"B","start":0,"speakers":["Mike"],"uncertain":0}]}
+    """.utf8))
+precondition(multi.index(of: match.marker) == 1)
+precondition(multi.index(of: Marker("missing", 0)) == nil)
+precondition(Marker("second", -1) == nil)
+print("PASS · transcript targets distinguish equal timestamps in different recordings")
+
+// Cited summaries, evidence references and nullable organizer fields.
+let cited = try JSONDecoder().decode(Conversation.self, from: Data("""
+    {"id":"c","start":"2026-03-28T09:00:00-05:00","title":"T","status":"ready","marked":true,"previous":"p",
+    "summary":{"summary":"Plan.","commitments":[{"commitment":"Send draft","owner":"Mike","due":"Friday","segment_ids":["S1","S9"]}],
+    "participants":[{"name":"Mike","segment_ids":["S1"]}],"open_questions":[],"unknown_extra":[1]},
+    "parts":[{"recording":"r","file":"f","local":"2026-03-28T09:00:00-05:00","epoch":100,"text":"A","start":2,"end":4,
+    "speakers":["Speaker 1"],"people":["Mike"],"translations":{"es":"Hola"},"uncertain":0,"source":"run","ordinal":0},
+    {"recording":"r","file":"f","local":"x","epoch":100,"text":"B","start":5,"end":9,"speakers":["Speaker 2"],"people":[],"uncertain":1}]}
+    """.utf8))
+precondition(cited.summary.sections.map(\.title) == ["Participants", "Commitments"])
+let claim = cited.summary.sections[1].claims[0]
+precondition(claim.text == "Send draft" && claim.detail == ["Owner: Mike", "Reported due: Friday"] && claim.refs == ["S1", "S9"])
+precondition(cited.index(ref: "S1") == 0 && cited.index(ref: "S2") == 1 && cited.index(ref: "S9") == nil && cited.index(ref: "S0") == nil)
+precondition(cited.parts[0].who == ["Mike"] && cited.parts[1].who == ["Speaker 2"])
+// max(epoch + end - start) - first epoch = (100 + 9 - 5) - 100
+precondition(cited.parts[0].translations?["es"] == "Hola" && cited.duration == 4)
+let task = try JSONDecoder().decode(Item.self, from: Data("""
+    {"id":"i","kind":"task","text":"Call","state":"suggested","priority":"high","due":null,"owner":null,
+    "category":"work","person":null,"updated":1.5,
+    "sources":[{"conversation":null,"recording":"r","start":3,"ref":"S2","stated_due":"next week","active":null}]}
+    """.utf8))
+precondition(task.reportedDue == "next week" && !task.sources[0].live && task.sources[0].marker == Marker("r", 3))
+var written = task
+written.due = "2026-04-01"
+precondition(task.body["due"] is NSNull && (written.body["due"] as? String) == "2026-04-01" && (task.body["id"] as? String) == "i")
+precondition(written.reportedDue == nil && Item(kind: "memory", text: "x", category: "work").body["id"] == nil)
+let note = "Review the \u{1}zebra\u{2} draft\nnow".highlighted
+precondition(String(note.characters) == "Review the zebra draft now")
+precondition(note.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.count == 1)
+precondition("<b>x</b>".highlighted.characters.count == 8)
+let loose = try JSONDecoder().decode(Day.Action.self, from: Data(#"{"kind":"decisions"}"#.utf8))
+precondition(loose.text.isEmpty && loose.id == nil)
+let anyHit = try JSONDecoder().decode(Matches.Hit.self, from: Data(#"{"kind":"summary","target":"c","day":"d","title":"t","snippet":"s","recording":"r","start":1}"#.utf8))
+precondition(anyHit.marker == Marker("r", 1))
+print("PASS · cited summaries, evidence labels, nullable task fields, full-entry bodies, highlight ranges")

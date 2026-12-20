@@ -1,0 +1,136 @@
+import Foundation
+
+/// Task or memory from GET /api/organizer. Write the whole object back to POST /api/entries.
+struct Item: Decodable, Identifiable, Hashable {
+    let id, kind: String
+    var text, state, priority, category: String
+    var due, owner, person: String?
+    let updated: Double
+    let sources: [Source]
+    struct Source: Decodable, Hashable {
+        let conversation, recording, ref, stated_due: String?
+        let start: Double?
+        let active: Int?
+        /// Inactive citations point at a conversation that has since changed. Use the recording.
+        var live: Bool { (active ?? 0) != 0 && conversation != nil }
+        var marker: Marker? { Marker(recording, start) }
+    }
+    enum CodingKeys: CodingKey { case id, kind, text, state, priority, category, due, owner, person, updated, sources }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(String.self, forKey: .kind)
+        text = try c.decode(String.self, forKey: .text)
+        state = (try? c.decode(String.self, forKey: .state)) ?? "suggested"
+        priority = (try? c.decode(String.self, forKey: .priority)) ?? "normal"
+        category = (try? c.decode(String.self, forKey: .category)) ?? "personal"
+        due = try? c.decode(String.self, forKey: .due)
+        owner = try? c.decode(String.self, forKey: .owner)
+        person = try? c.decode(String.self, forKey: .person)
+        updated = (try? c.decode(Double.self, forKey: .updated)) ?? 0
+        sources = (try? c.decode([Source].self, forKey: .sources)) ?? []
+    }
+    init(kind: String, text: String, category: String) {
+        id = ""
+        self.kind = kind
+        self.text = text
+        state = "accepted"
+        priority = "normal"
+        self.category = category
+        updated = 0
+        sources = []
+    }
+    /// A reported deadline is evidence only until the owner sets one.
+    var reportedDue: String? { due == nil ? sources.compactMap(\.stated_due).first { !$0.isEmpty } : nil }
+    var body: [String: Any] {
+        var out: [String: Any] = [
+            "kind": kind, "text": text, "state": state, "priority": priority, "category": category,
+            "due": due ?? NSNull(), "owner": (owner?.isEmpty ?? true) ? NSNull() : owner!,
+            "person": person ?? NSNull(),
+        ]
+        if !id.isEmpty { out["id"] = id }
+        return out
+    }
+}
+struct Organizer: Decodable {
+    let items: [Item], reviews: [Review], relationships: [String: String]
+    struct Review: Decodable, Identifiable {
+        let recording, run, speaker, name, person: String
+        var id: String { run + speaker }
+    }
+    var tasks: [Item] { items.filter { $0.kind == "task" } }
+    var memories: [Item] { items.filter { $0.kind == "memory" } }
+}
+struct Saved: Decodable { let id: String }
+struct Prefs: Decodable { let appearance: String }
+struct GatewayAck: Decodable { let preference: String? }
+
+struct SystemInfo: Decodable {
+    let timezone: String?, retention: String?, worker: String?
+    let recordings: Int?, audio_bytes: Int?
+    let languages: [String]
+    enum CodingKeys: CodingKey { case timezone, retention, worker, recordings, audio_bytes, languages }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        timezone = try? c.decode(String.self, forKey: .timezone)
+        retention = try? c.decode(String.self, forKey: .retention)
+        worker = try? c.decode(String.self, forKey: .worker)
+        recordings = try? c.decode(Int.self, forKey: .recordings)
+        audio_bytes = try? c.decode(Int.self, forKey: .audio_bytes)
+        languages = (try? c.decode([String].self, forKey: .languages)) ?? []
+    }
+}
+struct Account: Decodable {
+    let username: String
+    let upload_keys: [Key]
+    struct Key: Decodable, Identifiable {
+        let id, name, prefix: String
+        let revoked: Double?
+    }
+}
+/// GET /api/processing. Unknown values stay nil and are shown as unreported.
+struct Board: Decodable {
+    struct Models: Decodable { let stt, llm: String? }
+    struct Job: Decodable, Identifiable {
+        let id, status: String
+        let name, title, error: String?
+        var label: String { name ?? title ?? id }
+    }
+    struct Gateway: Decodable, Identifiable {
+        let id, name: String
+        let status, transport, firmware, preference, applied, last_error: String?
+        let updated, last_sync, battery, pending, device_seen, failures, used_mb, total_mb: Double?
+    }
+    let models: Models?
+    let recordings: [Job], conversations: [Job], gateways: [Gateway]
+    enum CodingKeys: CodingKey { case models, recordings, conversations, gateways }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        models = try? c.decode(Models.self, forKey: .models)
+        recordings = (try? c.decode([Job].self, forKey: .recordings)) ?? []
+        conversations = (try? c.decode([Job].self, forKey: .conversations)) ?? []
+        gateways = (try? c.decode([Gateway].self, forKey: .gateways)) ?? []
+    }
+    var attention: [Job] { (recordings + conversations).filter { $0.status != "ready" } }
+}
+
+extension String {
+    /// Search snippets mark hits with U+0001 and U+0002. Never parsed as markup.
+    var highlighted: AttributedString {
+        var out = AttributedString()
+        var on = false
+        var run = ""
+        func flush() {
+            guard !run.isEmpty else { return }
+            var piece = AttributedString(run)
+            if on { piece.inlinePresentationIntent = .stronglyEmphasized }
+            out += piece
+            run = ""
+        }
+        for ch in self.map({ $0.isNewline ? " " : $0 }) {
+            if ch == "\u{1}" { flush(); on = true } else if ch == "\u{2}" { flush(); on = false } else { run.append(ch) }
+        }
+        flush()
+        return out
+    }
+}

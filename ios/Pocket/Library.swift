@@ -8,6 +8,19 @@ func clock(_ seconds: Double) -> String {
         : String(format: "%d:%02d", n / 60, n % 60)
 }
 func wall(_ value: String) -> String { String(value.dropFirst(11).prefix(5)) }
+func dayTitle(_ date: String, today: String) -> String {
+    if date == today { return "Today" }
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: "UTC")
+    f.dateFormat = "yyyy-MM-dd"
+    guard let d = f.date(from: date), let t = f.date(from: today) else { return date }
+    if t.timeIntervalSince(d) == 86_400 { return "Yesterday" }
+    let out = DateFormatter()
+    out.timeZone = TimeZone(identifier: "UTC")
+    out.setLocalizedDateFormatFromTemplate("EEEE MMMM d")
+    return out.string(from: d)
+}
 
 struct Row: View {
     let entry: Entry
@@ -15,231 +28,42 @@ struct Row: View {
         NavigationLink {
             Detail(id: entry.id)
         } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text(wall(entry.start)).monospacedDigit().foregroundStyle(Color.accentColor)
-                    if let duration = entry.duration { Text(clock(duration)).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(wall(entry.start)).monospacedDigit().foregroundStyle(Pal.accent)
+                    if let duration = entry.duration { Text(clock(duration)).monospacedDigit().foregroundStyle(Pal.muted) }
+                    if entry.marked == true {
+                        Image(systemName: "bookmark.fill").foregroundStyle(Pal.accent).accessibilityLabel("Bookmarked")
+                    }
                     Spacer()
-                    if entry.status != "ready" { Text(entry.status.capitalized).foregroundStyle(.orange) }
-                }.font(.caption.bold())
-                Text(entry.title).font(.headline)
+                    if entry.status != "ready" { Badge(text: entry.status.capitalized, warn: true) }
+                }.font(.caption.weight(.semibold))
+                Text(entry.title).font(.headline).foregroundStyle(Pal.ink)
                 if !entry.people.isEmpty {
                     Label(entry.people.joined(separator: ", "), systemImage: "person.2").font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Pal.muted)
                 }
                 if !entry.summary.isEmpty {
-                    Text(entry.summary).font(.subheadline).lineLimit(3).foregroundStyle(.secondary)
+                    Text(entry.summary).font(.subheadline).lineLimit(3).foregroundStyle(Pal.muted)
                 }
-            }.padding(.vertical, 6)
-        }
+            }.padding(.vertical, 4).frame(minHeight: Pal.touch, alignment: .leading)
+        }.row()
     }
 }
-struct Today: View {
-    @EnvironmentObject var model: Model
-    @EnvironmentObject var queue: Uploads
-    @State private var selected = 0
-    @State private var previous = [Day]()
-    @State private var more = true
-    @State private var error: String?
-    var days: [Day] {
-        let recent = model.page?.days ?? []
-        return recent + previous.filter { d in !recent.contains { $0.date == d.date } }
-    }
-    @State private var currentDay = ""
+
+struct RecentList: View {
+    @EnvironmentObject var library: LibraryStore
     var body: some View {
-        List {
-            if let cached = model.cached {
-                Label("Offline copy · " + cached.formatted(), systemImage: "icloud.slash").foregroundStyle(
-                    .orange)
-            }
-            if let message = model.libraryError ?? error { Text(message).foregroundStyle(.orange) }
-            if let page = model.page {
-                Section {
-                    HStack {
-                        Label("\(queue.ledger.pending.count) to upload", systemImage: "arrow.up.circle")
-                        Spacer()
-                        Text(model.busy ? "Syncing…" : "\(page.processing) processing or failed")
-                    }.font(.caption).foregroundStyle(.secondary)
-                    if let day = days.first, day.date != currentDay && !currentDay.isEmpty {
-                        Text("No conversations today. Showing the latest available days.").foregroundStyle(
-                            .secondary)
-                    }
-                    if !days.isEmpty {
-                        Picker("Timeline", selection: $selected) {
-                            ForEach(days.indices, id: \.self) { i in Text(days[i].date).tag(i) }
-                        }
-                    }
-                    if more && page.more {
-                        Button("Earlier days") {
-                            Task {
-                                do {
-                                    let result = try await model.server.get(
-                                        Page.self, "/api/timeline", query: ["offset": String(days.count)])
-                                    let count = days.count
-                                    previous += result.days
-                                    more = result.more
-                                    if days.count > count { selected = count }
-                                } catch { self.error = model.explain(error) }
-                            }
-                        }
-                    }
+        List(library.recent) { entry in
+            NavigationLink {
+                Detail(id: entry.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(entry.start.prefix(10)) + " · " + wall(entry.start)).font(.caption).foregroundStyle(Pal.muted)
+                    Text(entry.title).font(.headline)
                 }
-                if days.indices.contains(selected) {
-                    let day = days[selected]
-                    Section {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Label("Daily digest", systemImage: "sun.max.fill").font(.headline)
-                            Text(
-                                day.overview
-                                    ?? (day.pending > 0
-                                        ? "\(day.pending) conversations still processing."
-                                        : "Digest pending.")
-                            ).textSelection(.enabled)
-                        }.padding(.vertical, 8)
-                    }.listRowBackground(Color.teal.opacity(0.12))
-                    if !day.actions.isEmpty {
-                        Section("Commitments & follow-ups") {
-                            ForEach(day.actions.indices, id: \.self) { i in
-                                let item = day.actions[i]
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(
-                                        ([item.kind.replacingOccurrences(of: "_", with: " ").capitalized]
-                                            + [item.owner, item.due].compactMap { $0 }).joined(
-                                                separator: " · ")
-                                    ).font(.caption.bold()).foregroundStyle(.secondary)
-                                    Text(item.text)
-                                }
-                            }
-                        }
-                    }
-                    Section("Conversations · " + page.timezone) { ForEach(day.items) { Row(entry: $0) } }
-                } else {
-                    ContentUnavailableView(
-                        "No conversations", systemImage: "waveform",
-                        description: Text("Sync Pocket or wait for processing."))
-                }
-            } else if model.libraryError == nil {
-                ProgressView()
-            }
-        }.navigationTitle("Today").task(id: model.page?.timezone) {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(identifier: model.page?.timezone ?? "") ?? .current
-            formatter.dateFormat = "yyyy-MM-dd"
-            currentDay = formatter.string(from: Date())
-        }.refreshable {
-            selected = 0
-            previous = []
-            more = true
-            await model.refresh()
-        }
-    }
-}
-struct Search: View {
-    @EnvironmentObject var model: Model
-    @State var participant = ""
-    @State private var text = ""
-    @State private var date = Date()
-    @State private var filter = false
-    @State private var days = [Day]()
-    @State private var hits = [Matches.Hit]()
-    @State private var offset = 0
-    @State private var more = false
-    @State private var loading = false
-    @State private var error: String?
-    var dateKey: String {
-        guard filter else { return "" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: date)
-    }
-    var body: some View {
-        List {
-            Section {
-                Toggle("Filter by day", isOn: $filter)
-                if filter { DatePicker("Date", selection: $date, displayedComponents: .date) }
-                Picker("Participant", selection: $participant) {
-                    Text("Everyone").tag("")
-                    ForEach(model.people) { Text($0.name).tag($0.name) }
-                }
-            }
-            if loading { ProgressView() }
-            if let error { Text(error).foregroundStyle(.orange) }
-            if !loading && days.isEmpty && hits.isEmpty && !more && error == nil {
-                ContentUnavailableView.search(text: text)
-            }
-            ForEach(hits.indices, id: \.self) { index in
-                let hit = hits[index]
-                if hit.kind == "person" {
-                    NavigationLink {
-                        Search(participant: hit.title)
-                    } label: {
-                        Label(hit.title, systemImage: "person.fill")
-                    }
-                } else {
-                    NavigationLink {
-                        Detail(id: hit.target)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(hit.day + " · " + hit.kind.capitalized).font(.caption).foregroundStyle(
-                                .secondary)
-                            Text(hit.title).font(.headline)
-                            Text(hit.excerpt).font(.subheadline).lineLimit(4)
-                        }
-                    }
-                }
-            }
-            ForEach(days) { day in Section(day.date) { ForEach(day.items) { Row(entry: $0) } } }
-            if more { Button("Load more") { Task { await search(true) } }.disabled(loading) }
-        }.navigationTitle("Search").searchable(text: $text, prompt: "Titles, transcripts, summaries, people")
-            .task(id: [participant, text, dateKey, String(model.revision)]) {
-                do {
-                    try await Task.sleep(for: .milliseconds(300))
-                    await search(false)
-                } catch {}
-            }
-    }
-    func search(_ append: Bool) async {
-        loading = true
-        error = nil
-        if !append {
-            days = []
-            hits = []
-            offset = 0
-            more = false
-        }
-        defer { loading = false }
-        do {
-            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                var body: [String: Any] = ["q": text, "offset": offset]
-                if !participant.isEmpty {
-                    guard let person = model.people.first(where: { $0.name == participant }) else {
-                        throw Problem("Refresh People and retry.")
-                    }
-                    body["participant"] = person.id
-                }
-                if filter {
-                    body["after"] = dateKey
-                    body["before"] = dateKey
-                }
-                let matches = try await model.server.get(Matches.self, "/api/search", post: body)
-                try Task.checkCancellation()
-                offset += matches.results.count
-                for hit in matches.results
-                where ["conversation", "segment", "summary", "person"].contains(hit.kind) {
-                    if !hits.contains(where: { $0.target == hit.target }) { hits.append(hit) }
-                }
-                more = matches.more
-                return
-            }
-            let page = try await model.server.get(
-                Page.self, "/api/timeline",
-                query: ["q": text, "participant": participant, "date": dateKey, "offset": String(days.count)])
-            try Task.checkCancellation()
-            days += page.days
-            more = page.more
-        } catch { if !Task.isCancelled { self.error = model.explain(error) } }
+            }.row()
+        }.screen().navigationTitle("Available offline")
     }
 }
 
@@ -247,17 +71,33 @@ struct Search: View {
     @Published var player: AVPlayer?
     @Published var loading = false
     @Published var warning: String?
-    private var current: String?
+    /// Index of the transcript line being heard. Published only when it changes.
+    @Published private(set) var active: Int?
+    private(set) var current: String?
     private var url: URL?
     private var generation = UUID()
+    private var marks = [(recording: String, start: Double)]()
+    private var observer: Any?
+    func track(_ parts: [Conversation.Part]) {
+        marks = parts.map { ($0.recording, $0.start) }
+        active = nil
+    }
     func stop() {
         generation = UUID()
+        if let observer { player?.removeTimeObserver(observer) }
+        observer = nil
         player?.pause()
         player = nil
         current = nil
+        active = nil
         loading = false
         if let url { try? FileManager.default.removeItem(at: url) }
         url = nil
+    }
+    private func tick(_ seconds: Double) {
+        guard let current, seconds.isFinite else { return }
+        let index = marks.indices.last { marks[$0].recording == current && marks[$0].start <= seconds + 0.05 }
+        if index != active { active = index }
     }
     func play(_ server: Server, _ source: String, _ start: Double, _ end: Double? = nil) async {
         warning = nil
@@ -267,6 +107,11 @@ struct Search: View {
             loading = true
             defer { if ticket == generation { loading = false } }
             do {
+                #if os(iOS)
+                    // Without this the ringer switch silences recordings.
+                    try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                    try AVAudioSession.sharedInstance().setActive(true)
+                #endif
                 let request = try server.request("/api/recordings/" + source + "/audio")
                 let (temp, response) = try await Server.network.download(for: request)
                 guard ticket == generation else { return }
@@ -284,7 +129,13 @@ struct Search: View {
                     try FileManager.default.setAttributes(
                         [.protectionKey: FileProtectionType.complete], ofItemAtPath: local.path)
                 #endif
-                player = AVPlayer(url: local)
+                let item = AVPlayer(url: local)
+                observer = item.addPeriodicTimeObserver(
+                    forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
+                ) { [weak self] time in
+                    MainActor.assumeIsolated { self?.tick(time.seconds) }
+                }
+                player = item
                 current = source
             } catch {
                 if ticket == generation {
@@ -307,10 +158,23 @@ struct PlayerBar: View {
     @ObservedObject var playback: Playback
     var body: some View {
         if playback.loading { ProgressView("Loading original audio…") }
-        if let warning = playback.warning { Text(warning).foregroundStyle(.orange) }
+        if let warning = playback.warning { Text(warning).foregroundStyle(Pal.warn) }
         if let player = playback.player { AudioControls(player: player).id(ObjectIdentifier(player)) }
     }
 }
+/// Bottom bar for any screen that can start playback.
+struct PlayerInset: ViewModifier {
+    @ObservedObject var playback: Playback
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom) {
+            if playback.player != nil || playback.loading || playback.warning != nil {
+                PlayerBar(playback: playback).padding().background(.regularMaterial)
+            }
+        }.onDisappear { playback.stop() }
+    }
+}
+extension View { func playerBar(_ playback: Playback) -> some View { modifier(PlayerInset(playback: playback)) } }
+
 struct AudioControls: View {
     let player: AVPlayer
     @State private var seconds = 0.0
@@ -318,6 +182,7 @@ struct AudioControls: View {
     @State private var playing = false
     @State private var dragging = false
     @State private var failed = false
+    @State private var rate: Float = 1
     var body: some View {
         VStack {
             HStack {
@@ -325,7 +190,8 @@ struct AudioControls: View {
                     if playing { player.pause() } else { player.play() }
                 } label: {
                     Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill").font(.title)
-                }.buttonStyle(.borderless).accessibilityLabel(playing ? "Pause" : "Play")
+                }.buttonStyle(.borderless).frame(minWidth: Pal.touch, minHeight: Pal.touch)
+                    .accessibilityLabel(playing ? "Pause" : "Play")
                 Text(clock(seconds)).monospacedDigit()
                 Slider(
                     value: $seconds, in: 0...max(1, duration),
@@ -335,8 +201,18 @@ struct AudioControls: View {
                     }
                 ).disabled(duration == 0).accessibilityLabel("Playback position")
                 Text(clock(duration)).monospacedDigit()
+                Menu {
+                    ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { value in
+                        Button(String(format: "%g×", value)) {
+                            rate = value
+                            player.defaultRate = value
+                            if playing { player.rate = value }
+                        }
+                    }
+                } label: { Text(String(format: "%g×", rate)).frame(minWidth: 36, minHeight: Pal.touch) }
+                    .accessibilityLabel("Playback speed")
             }.font(.caption)
-            if failed { Text("This audio format could not be played.").foregroundStyle(.orange) }
+            if failed { Text("This audio format could not be played.").foregroundStyle(Pal.warn) }
         }.task {
             while !Task.isCancelled {
                 playing = player.rate > 0
@@ -354,96 +230,74 @@ struct AudioControls: View {
 
 struct Detail: View {
     @EnvironmentObject var model: Model
+    @Environment(\.dismiss) private var dismiss
     let id: String
+    let marker: Marker?
+    init(id: String, marker: Marker? = nil) {
+        self.id = id
+        self.marker = marker
+        _transcript = State(initialValue: marker != nil)
+    }
+    enum Change: Identifiable {
+        case split(Int), merge(String), transcript
+        var id: String {
+            switch self {
+            case .split(let i): return "split\(i)"
+            case .merge: return "merge"
+            case .transcript: return "transcript"
+            }
+        }
+    }
     @StateObject private var playback = Playback()
     @State private var item: Conversation?
     @State private var stamp: Date?
-    @State private var transcript = false
+    @State private var transcript: Bool
+    @State private var saving = false
     @State private var title = ""
     @State private var editing = false
     @State private var notice: String?
-    @State private var confirm = false
+    @State private var change: Change?
     var path: String { "/api/conversations/" + id }
+    var offline: Bool { stamp != nil }
     var body: some View {
-        List {
-            if let notice { Text(notice).foregroundStyle(.orange) }
-            if let stamp { Text("Offline copy · " + stamp.formatted()).foregroundStyle(.orange) }
-            if let item {
-                Section {
-                    Text(item.title).font(.title2.bold())
-                    if item.status != "ready" { Text(item.status.capitalized).foregroundStyle(.orange) }
-                    PlayerBar(playback: playback)
-                    ForEach(item.sources, id: \.recording) { part in
-                        Button {
-                            Task { await playback.play(model.server, part.recording, part.start) }
-                        } label: {
-                            Label("Play " + part.file, systemImage: "play.circle.fill")
-                        }
-                    }
-                    Picker("View", selection: $transcript) {
-                        Text("Summary").tag(false)
-                        Text("Transcript").tag(true)
-                    }.pickerStyle(.segmented)
-                }
-                if transcript {
-                    ForEach(item.parts.indices, id: \.self) { i in
-                        let part = item.parts[i]
-                        Button {
-                            Task { await playback.play(model.server, part.recording, part.start) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(clock(part.start)).monospacedDigit()
-                                    Text(
-                                        part.speakers.isEmpty
-                                            ? "Unidentified" : part.speakers.joined(separator: ", "))
-                                    if part.uncertain != 0 { Image(systemName: "questionmark.circle") }
-                                }.font(.caption.bold())
-                                Text(part.text).foregroundStyle(.primary)
-                            }.padding(.vertical, 4)
-                        }
-                    }
-                } else {
-                    Text(item.summary.summary ?? "Waiting for a summary.").textSelection(.enabled)
-                }
-                Section("Manage") {
-                    Button("Edit title") {
-                        title = item.title
-                        editing = true
-                    }
-                    NavigationLink("Correct speakers") { VoiceList(sources: item.sources.map(\.recording)) }
-                    Button("Regenerate summary") { Task { await update(false) } }
-                    Button("Regenerate transcript") { confirm = true }
-                }.disabled(stamp != nil)
-            } else if notice == nil {
-                ProgressView()
+        ScrollViewReader { proxy in
+            content.onChange(of: item?.id) { _, _ in
+                if let index = item?.index(of: marker) { proxy.scrollTo(index, anchor: .center) }
             }
-        }.navigationTitle("Conversation")
+        }
+    }
+    func play(_ part: Conversation.Part) {
+        Task { await playback.play(model.server, part.recording, part.start) }
+    }
+    var content: some View {
+        List {
+            if let notice { Text(notice).foregroundStyle(Pal.warn).row() }
+            if let stamp {
+                Label("Offline copy · " + stamp.formatted(), systemImage: "icloud.slash").foregroundStyle(Pal.warn).row()
+            }
+            if let item {
+                header(item)
+                if item.status != "ready" {
+                    Text(item.status == "failed" ? "Summary failed. Regenerate it below." : "Summary \(item.status)…")
+                        .foregroundStyle(Pal.warn).row()
+                }
+                if transcript { lines(item) } else { summary(item) }
+                manage(item)
+            } else if notice == nil {
+                ProgressView().row()
+            }
+        }.screen().navigationTitle("Conversation").inlineTitle()
+            .playerBar(playback)
             .alert("Edit title", isPresented: $editing) {
                 TextField("Title", text: $title)
-                Button("Save") { Task { await update(true) } }
+                Button("Save") { Task { await metadata(["title": title]) } }
                 Button("Cancel", role: .cancel) {}
-            }
+            } message: { Text("Leave blank to restore the generated title.") }
             .confirmationDialog(
-                "Reprocess all original recordings? This may change other conversations and their boundaries.",
-                isPresented: $confirm, titleVisibility: .visible
+                dialogText, isPresented: Binding(get: { change != nil }, set: { if !$0 { change = nil } }),
+                titleVisibility: .visible
             ) {
-                Button("Reprocess recordings") {
-                    Task {
-                        guard let item else { return }
-                        var done = 0
-                        do {
-                            for part in item.sources {
-                                _ = try await model.server.get(
-                                    OK.self, "/api/recordings/" + part.recording + "/retry",
-                                    query: ["full": "true"], post: [:])
-                                done += 1
-                            }
-                            notice = "Queued \(done) recordings. Return to Today for updated conversations."
-                        } catch { notice = "Queued \(done). " + model.explain(error) }
-                        await model.refresh()
-                    }
-                }
+                if let change { Button(confirmLabel(change), role: .destructive) { Task { await run(change) } } }
             }
             .task(id: model.revision) {
                 await load()
@@ -456,62 +310,211 @@ struct Detail: View {
                 }
             }
             .refreshable { await load() }
-            .onDisappear { playback.stop() }
+    }
+    func header(_ item: Conversation) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(item.title).font(.title2.bold()).foregroundStyle(Pal.ink)
+                HStack(spacing: 8) {
+                    Text(String(item.start.prefix(10)) + " · " + wall(item.start))
+                    if let d = item.duration { Text("· " + clock(d)).monospacedDigit() }
+                    if item.marked == true { Image(systemName: "bookmark.fill").foregroundStyle(Pal.accent) }
+                }.font(.caption).foregroundStyle(Pal.muted)
+                let names = Set(item.parts.flatMap { $0.people ?? [] }).sorted()
+                if !names.isEmpty { Label(names.joined(separator: ", "), systemImage: "person.2").font(.subheadline) }
+                if let first = item.parts.first {
+                    Button {
+                        play(first)
+                    } label: {
+                        Label("Play original", systemImage: "play.circle.fill")
+                    }.buttonStyle(.borderedProminent).disabled(offline)
+                    if item.sources.count > 1 {
+                        Text("\(item.sources.count) recordings. Times seek within each original file.")
+                            .font(.caption).foregroundStyle(Pal.muted)
+                    }
+                }
+            }.padding(.vertical, 4)
+            Picker("View", selection: $transcript) {
+                Text("Summary").tag(false)
+                Text("Transcript").tag(true)
+            }.pickerStyle(.segmented)
+        }.row()
+    }
+    func summary(_ item: Conversation) -> some View {
+        Group {
+            Section {
+                Text(item.summary.summary ?? "Waiting for a summary.").textSelection(.enabled)
+            }.row()
+            ForEach(item.summary.sections) { section in
+                Section(section.title) {
+                    ForEach(section.claims) { claim in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(claim.text).textSelection(.enabled)
+                            if !claim.detail.isEmpty {
+                                Text(claim.detail.joined(separator: " · ")).font(.caption).foregroundStyle(Pal.muted)
+                            }
+                            // Evidence: each chip plays the cited line in the original audio.
+                            HStack {
+                                ForEach(claim.refs, id: \.self) { ref in
+                                    if let i = item.index(ref: ref) {
+                                        Button(ref) {
+                                            transcript = true
+                                            play(item.parts[i])
+                                        }.buttonStyle(.bordered).controlSize(.small).disabled(offline)
+                                            .accessibilityLabel("Play supporting transcript line \(i + 1)")
+                                    }
+                                }
+                            }
+                        }.padding(.vertical, 2)
+                    }
+                }.row()
+            }
+        }
+    }
+    func lines(_ item: Conversation) -> some View {
+        Section {
+            ForEach(item.parts.indices, id: \.self) { i in
+                let part = item.parts[i]
+                Button {
+                    play(part)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(item.sources.count > 1 ? wall(part.local) + " · " + clock(part.start) : clock(part.start))
+                                .monospacedDigit()
+                            Text(part.who.isEmpty ? "Unidentified" : part.who.joined(separator: ", "))
+                            if part.uncertain != 0 { Image(systemName: "questionmark.circle").accessibilityLabel("Uncertain") }
+                        }.font(.caption.weight(.semibold)).foregroundStyle(Pal.accent)
+                        Text(part.text).foregroundStyle(Pal.ink)
+                        // The original line always stays visible; a translation is added beneath when saved.
+                        ForEach((part.translations ?? [:]).sorted { $0.key < $1.key }, id: \.key) { language, text in
+                            Text(language.uppercased() + " · " + text).font(.callout).foregroundStyle(Pal.violet)
+                        }
+                    }.padding(.vertical, 4).frame(maxWidth: .infinity, minHeight: Pal.touch, alignment: .leading)
+                }.id(i).disabled(offline)
+                    .contextMenu {
+                        if i > 0 && !offline {
+                            Button("Start a new conversation here", systemImage: "scissors") { change = .split(i) }
+                        }
+                    }
+                    .listRowBackground(
+                        (playback.active == i || item.index(of: marker) == i) ? Pal.tint : Pal.surface)
+                    .listRowSeparatorTint(Pal.line)
+            }
+        } footer: { Text("Touch a line to hear it. Hold a line to split the conversation there.") }
+    }
+    func manage(_ item: Conversation) -> some View {
+        Section("Manage") {
+            Button("Edit title") {
+                title = item.title
+                editing = true
+            }
+            Button(item.marked == true ? "Remove bookmark" : "Bookmark") {
+                Task { await metadata(["marked": item.marked != true]) }
+            }
+            if let previous = item.previous {
+                Button("Merge into the previous conversation") { change = .merge(previous) }
+            }
+            NavigationLink("Correct speakers") { VoiceList(scope: .recordings(item.sources.map(\.recording))) }
+            Button("Regenerate summary") { Task { await summarize() } }
+            Button("Regenerate transcript") { change = .transcript }
+        }.row().disabled(offline || saving)
+    }
+    var dialogText: String {
+        switch change {
+        case .split: return "Start a new conversation at this line? Original audio is not changed."
+        case .merge: return "Merge this conversation into the one before it? It will be summarized again."
+        case .transcript: return "Reprocess all original recordings? This may change other conversations and their boundaries."
+        case nil: return ""
+        }
+    }
+    func confirmLabel(_ change: Change) -> String {
+        switch change {
+        case .split: return "Split here"
+        case .merge: return "Merge"
+        case .transcript: return "Reprocess recordings"
+        }
     }
     func load() async {
         do {
-            (item, stamp) = try await model.server.library(Conversation.self, path)
+            (item, stamp) = try await model.library.load(Conversation.self, from: model.server, path: path)
+            if let item { playback.track(item.parts) }
             notice = nil
-        } catch { notice = model.explain(error) }
+        } catch is CancellationError {
+            return
+        } catch is SessionExpired {
+            try? await model.signOut()
+        } catch {
+            item = nil
+            notice = model.explain(error)
+        }
     }
-    func update(_ rename: Bool) async {
+    func metadata(_ body: [String: Any]) async {
+        if let t = body["title"] as? String, t.count > 120 {
+            notice = "Use a title of 120 characters or fewer."
+            return
+        }
+        await mutate { _ = try await model.server.get(EmptyReply.self, path + "/metadata", post: body) }
+    }
+    func summarize() async {
+        await mutate { _ = try await model.server.get(EmptyReply.self, path + "/edit", query: ["action": "summary"], post: [:]) }
+    }
+    /// Split, merge and regeneration can change conversation IDs. Refetch the Journal, then leave.
+    func run(_ change: Change) async {
+        guard let item else { return }
+        let server = model.server
+        saving = true
+        defer { saving = false }
         do {
-            _ = try await model.server.get(
-                EmptyReply.self, path + (rename ? "/metadata" : "/edit"),
-                query: rename ? [:] : ["action": "summary"], post: rename ? ["title": title] : [:])
-            await load()
-            await model.refresh()
-            model.revision += 1
-        } catch { notice = model.explain(error) }
-    }
-}
-
-struct People: View {
-    @EnvironmentObject var model: Model
-    @StateObject private var playback = Playback()
-    var body: some View {
-        List {
-            NavigationLink {
-                VoiceList(sources: [])
-            } label: {
-                Label("Review unidentified speakers", systemImage: "person.crop.circle.badge.questionmark")
-            }
-            PlayerBar(playback: playback)
-            Section("Recognized") {
-                ForEach(model.people) { person in
-                    NavigationLink {
-                        Search(participant: person.name)
-                    } label: {
-                        Label(person.name, systemImage: "person.crop.circle.fill")
+            switch change {
+            case .split(let i):
+                _ = try await server.get(EmptyReply.self, path + "/edit", query: ["action": "split", "index": String(i)], post: [:])
+            case .merge(let previous):
+                _ = try await server.get(EmptyReply.self, path + "/edit", query: ["action": "merge", "previous": previous], post: [:])
+            case .transcript:
+                var done = 0
+                do {
+                    for part in item.sources {
+                        guard server.scope == model.server.scope else { break }
+                        _ = try await server.get(
+                            OK.self, "/api/recordings/" + part.recording + "/retry", query: ["full": "true"], post: [:])
+                        done += 1
                     }
-                    if let sample = person.samples?.first(where: { $0.start != nil && $0.end != nil }),
-                        let start = sample.start, let end = sample.end
-                    {
-                        Button("Listen to " + person.name) {
-                            Task {
-                                await playback.play(
-                                    model.server, sample.recording_id, start, min(start + 12, end))
-                            }
-                        }
-                    }
+                } catch {
+                    notice = "Queued \(done). " + model.explain(error)
+                    await model.refresh()
+                    return
                 }
             }
-        }.navigationTitle("People").refreshable { await model.refresh() }.onDisappear { playback.stop() }
+            model.revision += 1
+            await model.refresh()
+            dismiss()
+        } catch {
+            notice = model.explain(error)
+            await model.refresh()
+        }
+    }
+    func mutate(_ work: () async throws -> Void) async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            try await work()
+            model.revision += 1
+            await model.refresh()
+        } catch { notice = model.explain(error) }
     }
 }
+struct EmptyReply: Decodable {}
+
+/// Speaker review. Voice suggestions are prompts to listen and confirm, never names inferred from words.
 struct VoiceList: View {
+    enum Scope {
+        case unidentified, suggestions, recordings([String])
+        var sources: [String] { if case .recordings(let r) = self { return r }; return [] }
+    }
     @EnvironmentObject var model: Model
-    let sources: [String]
+    let scope: Scope
     @StateObject private var playback = Playback()
     @State private var voices = [Voice]()
     @State private var offset = 0
@@ -520,27 +523,43 @@ struct VoiceList: View {
     @State private var newName = ""
     @State private var adding: Voice?
     @State private var loading = false
+    var title: String {
+        switch scope {
+        case .unidentified: return "Unidentified speakers"
+        case .suggestions: return "Suggested matches"
+        case .recordings: return "Correct speakers"
+        }
+    }
+    func keep(_ v: Voice) -> Bool {
+        switch scope {
+        case .unidentified: return v.person == nil
+        case .suggestions: return v.person == nil && v.suggestion != nil
+        case .recordings: return true
+        }
+    }
     var body: some View {
         List {
-            PlayerBar(playback: playback)
-            if let notice { Text(notice).foregroundStyle(.orange) }
-            if loading { ProgressView() }
-            if voices.isEmpty && !loading && notice == nil { Text("No speakers to review on this page.") }
+            if !scope.sources.isEmpty {
+                Text("Corrections apply to this speaker throughout the original recording.").font(.caption)
+                    .foregroundStyle(Pal.muted).row()
+            }
+            if let notice { Text(notice).foregroundStyle(Pal.warn).row() }
+            if loading { ProgressView().row() }
+            if voices.isEmpty && !loading && notice == nil { Text("No speakers to review.").foregroundStyle(Pal.muted).row() }
             ForEach(voices) { v in
                 Section(v.name) {
                     Text(v.label + " · " + (v.person?.name ?? "Unidentified")).font(.headline)
                     if let start = v.start, let end = v.end {
-                        Button("Play sample · " + clock(start)) {
-                            Task {
-                                await playback.play(model.server, v.recording_id, start, min(start + 12, end))
-                            }
+                        Button("Play sample · " + clock(start), systemImage: "play.circle") {
+                            Task { await playback.play(model.server, v.recording_id, start, min(start + 12, end)) }
                         }
                     } else {
-                        Text("No isolated sample available").foregroundStyle(.secondary)
+                        Text("No isolated sample available").foregroundStyle(Pal.muted)
                     }
                     if let match = v.suggestion {
+                        Text("Listen first. Is this \(match.name)?").font(.caption).foregroundStyle(Pal.muted)
                         Button("Confirm " + match.name) { apply(v, "assign", match.id) }
-                        Button("Reject suggestion") { apply(v, "reject", match.id) }
+                        Button("Not " + match.name) { apply(v, "reject", match.id) }
                     }
                     Menu("Assign speaker") {
                         ForEach(model.people) { person in
@@ -550,14 +569,13 @@ struct VoiceList: View {
                             newName = ""
                             adding = v
                         }
-                        if v.person != nil {
-                            Button("Remove assignment", role: .destructive) { apply(v, "unassign", "") }
-                        }
+                        if v.person != nil { Button("Remove assignment", role: .destructive) { apply(v, "unassign", "") } }
                     }
-                }
+                }.row()
             }
-            if more { Button("Load more") { Task { await load(true) } } }
-        }.navigationTitle("Review speakers").task { await load(false) }
+            if more { Button("Load more") { Task { await load(true) } }.row() }
+        }.screen().navigationTitle(title).task(id: model.revision) { await load(false) }
+            .refreshable { await load(false) }.playerBar(playback)
             .alert(
                 "Name this speaker",
                 isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } })
@@ -565,8 +583,9 @@ struct VoiceList: View {
                 TextField("Name", text: $newName)
                 Button("Save") { if let v = adding { apply(v, "assign", "", newName) } }
                 Button("Cancel", role: .cancel) {}
-            }.onDisappear { playback.stop() }
+            }
     }
+    /// The server pages by recording (30 at a time), so filtering keeps paging until something qualifies.
     func load(_ append: Bool) async {
         loading = true
         notice = nil
@@ -576,29 +595,40 @@ struct VoiceList: View {
             offset = 0
         }
         do {
-            for source in sources.isEmpty ? [""] : sources {
-                let page = try await model.server.get(
-                    Voices.self, "/api/voices", query: ["recording": source, "offset": String(offset)])
-                voices += page.items.filter { !sources.isEmpty || $0.person == nil }
-                more = page.more
+            for source in scope.sources.isEmpty ? [""] : scope.sources {
+                var found = 0
+                var next = true
+                while next && found == 0 {
+                    let page = try await model.server.get(
+                        Voices.self, "/api/voices",
+                        query: ["recording": source, "offset": String(source.isEmpty ? offset : 0)])
+                    try Task.checkCancellation()
+                    let kept = page.items.filter(keep)
+                    voices += kept
+                    found = kept.count
+                    // Only the library-wide list pages; a single recording is one page.
+                    next = page.more && source.isEmpty
+                    if source.isEmpty {
+                        offset += 30
+                        more = page.more
+                    }
+                }
             }
-            offset += 30
+        } catch is CancellationError {
+            return
         } catch { notice = model.explain(error) }
     }
     func apply(_ v: Voice, _ action: String, _ person: String, _ name: String = "") {
         Task {
             do {
-                _ = try await model.server.get(
-                    EmptyReply.self, "/api/people/" + action,
-                    post: [
-                        "diarization_run_id": v.diarization_run_id, "speaker_id": v.speaker_id,
-                        "person_id": person, "name": name,
-                    ])
+                var body: [String: Any] = ["diarization_run_id": v.diarization_run_id, "speaker_id": v.speaker_id]
+                if action != "unassign" {
+                    if person.isEmpty { body["name"] = name } else { body["person_id"] = person }
+                }
+                _ = try await model.server.get(EmptyReply.self, "/api/people/" + action, post: body)
                 await model.refresh()
                 model.revision += 1
-                await load(false)
             } catch { notice = model.explain(error) }
         }
     }
 }
-struct EmptyReply: Decodable {}

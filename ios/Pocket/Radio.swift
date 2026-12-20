@@ -50,6 +50,9 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
     @Published var battery: Int?
     @Published var firmware: String?
     @Published var storage: String?
+    /// Numeric form of `storage`, reported to the server only when Pocket answered.
+    @Published var usedMB: Int?
+    @Published var totalMB: Int?
     @Published var state: String?
     @Published var wifiFirmware: String?
     @Published var progress: Double?
@@ -73,6 +76,8 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         if selected != id {
             battery = nil
             storage = nil
+            usedMB = nil
+            totalMB = nil
             firmware = nil
             seen = nil
             wifiFirmware = nil
@@ -285,6 +290,8 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         battery = nil
         firmware = nil
         storage = nil
+        usedMB = nil
+        totalMB = nil
         state = nil
         wifiFirmware = nil
         if let b = try? await ask("BAT", "BAT"), let value = Int(b), (0...100).contains(value) {
@@ -298,6 +305,8 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
                 total >= free
             {
                 storage = "\(total-free) MB used · \(free) MB free"
+                usedMB = total - free
+                totalMB = total
             }
         }
         state = try await ask("STE", "STE")

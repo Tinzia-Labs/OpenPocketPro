@@ -1,0 +1,424 @@
+import SwiftUI
+
+#if os(iOS)
+    import UIKit
+#endif
+
+func ago(_ epoch: Double?) -> String {
+    epoch.map { Date(timeIntervalSince1970: $0).formatted(.relative(presentation: .named)) } ?? "Unreported"
+}
+func megabytes(_ used: Double?, _ total: Double?) -> String {
+    guard let used, let total, total > 0 else { return "Unreported" }
+    return "\(Int(used)) of \(Int(total)) MB used"
+}
+
+struct Dashboard: View {
+    @EnvironmentObject var model: Model
+    @EnvironmentObject var radio: Radio
+    @EnvironmentObject var queue: Uploads
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Image(systemName: "waveform").font(.largeTitle).foregroundStyle(Pal.accent)
+                        VStack(alignment: .leading) {
+                            Text(radio.name).font(.headline)
+                            Text(radio.recording ? "Recording" : radio.connected ? "Connected" : "Disconnected")
+                                .foregroundStyle(Pal.muted)
+                        }
+                    }
+                    Text(radio.battery.map { "\($0)%" } ?? "—").font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                        .monospacedDigit()
+                    if let value = radio.battery { ProgressView(value: Double(value), total: 100) }
+                    Text("Battery · Charging status unavailable").font(.caption).foregroundStyle(Pal.muted)
+                    if let seen = radio.seen { Text("Last read " + seen.formatted()).font(.caption) }
+                }.padding(.vertical, 8)
+            } footer: {
+                Text(radio.connected ? "" : "Device readings are last known and may be stale.")
+            }.row()
+            Section("Storage") {
+                if let used = radio.usedMB, let total = radio.totalMB, total > 0 {
+                    ProgressView(value: Double(used), total: Double(total))
+                    Text(megabytes(Double(used), Double(total)))
+                } else { Text(radio.storage ?? "Storage unreported") }
+            }.row()
+            Section("Synchronization") {
+                if let name = radio.joinName {
+                    Text("Join \(name) in Wi-Fi Settings and return. Use the first eight characters of the Pocket key.")
+                        .foregroundStyle(Pal.warn)
+                }
+                Text(model.status)
+                if let msg = model.message ?? queue.warning { Text(msg).foregroundStyle(Pal.warn) }
+                if let d = radio.progress { ProgressView("Downloading", value: d) }
+                if let u = queue.progress { ProgressView("Uploading", value: u) }
+                LabeledContent("To download", value: model.remaining.map(String.init) ?? "Unknown")
+                LabeledContent("To upload", value: String(queue.ledger.pending.count))
+                LabeledContent("Last sync", value: queue.ledger.last?.formatted() ?? "None")
+                LabeledContent("Server", value: model.available.map { $0 ? "Reachable" : "Unavailable" } ?? "Unchecked")
+                LabeledContent("Transfer", value: radio.progress != nil ? radio.transport ?? "Starting" : "Idle")
+                Button {
+                    Task { await model.sync() }
+                } label: {
+                    Label(model.busy ? "Checking Pocket…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                        .frame(maxWidth: .infinity, minHeight: Pal.touch)
+                }.buttonStyle(.borderedProminent).disabled(model.busy)
+            }.row()
+            Section("Device") {
+                LabeledContent("Firmware", value: radio.firmware ?? "Unreported")
+                LabeledContent("Wi-Fi firmware", value: radio.wifiFirmware ?? "Unreported")
+                LabeledContent("Bluetooth signal", value: radio.rssi.map { "\($0) dBm" } ?? "Unreported")
+                ForEach(radio.speed.keys.sorted(), id: \.self) { name in
+                    LabeledContent("Last " + name, value: String(format: "%.1f KiB/s", (radio.speed[name] ?? 0) / 1024))
+                }
+            }.row()
+            // What the library knows. Requested and applied are different facts and stay separate.
+            Section {
+                if let g = model.gateway {
+                    LabeledContent("Last heartbeat", value: ago(g.updated))
+                    LabeledContent("Last upload", value: ago(g.last_sync))
+                    LabeledContent("Battery", value: g.battery.map { "\(Int($0))%" } ?? "Unreported")
+                    LabeledContent("Storage", value: megabytes(g.used_mb, g.total_mb))
+                    LabeledContent("Transfer method requested", value: Self.name(g.preference))
+                    LabeledContent("Transfer method applied", value: Self.name(g.applied))
+                    if let error = g.last_error { Text("Last error: " + error).foregroundStyle(Pal.warn) }
+                } else {
+                    Text(model.isSignedIn ? "No report from this iPhone yet. Run Sync Now." : "Sign in to see the library's view.")
+                        .foregroundStyle(Pal.muted)
+                }
+            } header: { Text("Library report") } footer: {
+                Text("Requested is set in the web app. Applied is reported by this iPhone on its next heartbeat.")
+            }.row()
+            NavigationLink("Health & diagnostics") { Health() }.row()
+            Button("Run setup again") { model.setup = true }.disabled(model.busy).row()
+        }.screen().navigationTitle("Pocket").task { await model.loadAdmin() }
+    }
+    static func name(_ value: String?) -> String {
+        switch value {
+        case "auto": return "Automatic"
+        case "bluetooth": return "Bluetooth only"
+        case nil: return "Unreported"
+        default: return value ?? "Unreported"
+        }
+    }
+}
+struct Health: View {
+    @EnvironmentObject var model: Model
+    @EnvironmentObject var radio: Radio
+    @EnvironmentObject var queue: Uploads
+    @State private var running = false
+    var body: some View {
+        let checks = model.checks
+        let report = checks.map { $0.id + " — " + $0.result.rawValue }.joined(separator: "\n")
+        List {
+            Button(running ? "Checking…" : "Run checks") {
+                Task {
+                    running = true
+                    await model.diagnose()
+                    running = false
+                }
+            }.disabled(running || model.busy).frame(minHeight: Pal.touch).row()
+            ForEach(checks) { check in
+                VStack(alignment: .leading, spacing: 5) {
+                    LabeledContent(check.id) { Text(check.result.rawValue).foregroundStyle(check.result.color).bold() }
+                    if check.result != .passed { Text(check.tip).font(.caption).foregroundStyle(Pal.muted) }
+                }.row()
+            }
+            Section("Redacted report") {
+                Text(report).font(.caption.monospaced()).textSelection(.enabled)
+                #if os(iOS)
+                    Button("Copy report") { UIPasteboard.general.string = report }
+                #endif
+            }.row()
+        }.screen().navigationTitle("Health")
+    }
+}
+struct Preferences: View {
+    @EnvironmentObject var model: Model
+    var body: some View {
+        Section("Transfer") {
+            Picker("Method", selection: $model.method) {
+                ForEach(Method.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Text(
+                "Automatic tries Wi-Fi first, then reconnects over Bluetooth. You may need to join the Pocket network manually. Bluetooth only keeps your normal network."
+            ).font(.caption).foregroundStyle(Pal.muted)
+            Toggle("Use cellular for uploads", isOn: $model.cellular)
+            Toggle("Background sync", isOn: $model.background)
+            Text("Timing depends on iOS. Changes apply to new transfers. Sync Now works in the foreground.")
+                .font(.caption).foregroundStyle(Pal.muted)
+        }.row()
+    }
+}
+struct SettingsScreen: View {
+    @EnvironmentObject var model: Model
+    @EnvironmentObject var queue: Uploads
+    @EnvironmentObject var library: LibraryStore
+    @EnvironmentObject var radio: Radio
+    @State private var note: String?
+    var body: some View {
+        Form {
+            Section("Library") {
+                Text(model.server.url.absoluteString)
+                Text(model.isSignedIn ? "Signed in" + (model.account.map { " as " + $0.username } ?? "") : "Library signed out")
+                    .foregroundStyle(Pal.muted)
+                Button("Server, credentials & pairing") { model.setup = true }.disabled(model.busy)
+                Toggle("Keep me signed in on this iPhone", isOn: $model.remember)
+                Text("Applies at your next sign-in. Without it, the session ends when the app is relaunched.")
+                    .font(.caption).foregroundStyle(Pal.muted)
+                if model.isSignedIn {
+                    Button("Sign out of library") {
+                        Task {
+                            do {
+                                try await model.signOut()
+                                note = "Signed out. Gateway key retained."
+                            } catch { note = model.explain(error) }
+                        }
+                    }
+                }
+                Button("Forget iPhone upload key", role: .destructive) {
+                    do {
+                        try Vault.set("upload-" + model.server.scope, "")
+                        model.credential = nil
+                        note = "Key removed from this phone. Revoke it on the server if needed."
+                    } catch { note = model.explain(error) }
+                }.disabled(model.busy || !queue.ledger.pending.isEmpty)
+            }.row()
+            Section("Appearance") {
+                Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.choose($0) })) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented)
+                Text("Saved with your library so the web app matches.").font(.caption).foregroundStyle(Pal.muted)
+            }.row()
+            Section("Pocket") {
+                NavigationLink {
+                    Dashboard()
+                } label: {
+                    Label(
+                        (radio.battery.map { "\($0)%" } ?? "Battery unreported") + " · "
+                            + (radio.connected ? "Connected" : "Disconnected"), systemImage: "waveform")
+                }
+                NavigationLink("Health & diagnostics") { Health() }
+                #if os(iOS)
+                    Button("iOS permissions: Bluetooth, background refresh, local network") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                #endif
+            }.row()
+            Preferences()
+            if model.isSignedIn { processing }
+            Section("Private storage") {
+                LabeledContent("Offline conversations", value: String(library.recent.count))
+                if let warning = library.warning { Text(warning).foregroundStyle(Pal.warn) }
+                Button("Clear offline library") {
+                    do {
+                        try model.clearOffline()
+                        note = "Offline copies cleared. Uploads retained."
+                    } catch { note = "Unable to clear offline copies." }
+                }
+                Text(
+                    "The latest timeline, tasks, memories, people and up to 39 opened conversations are encrypted on this phone, read-only when offline. They refresh when the connection returns. Pending recordings are stored separately."
+                ).font(.caption).foregroundStyle(Pal.muted)
+                if let note { Text(note) }
+            }.row()
+            Section {
+                Link("Advanced administration ↗", destination: model.server.url)
+            } footer: { Text("Opens the web app for Processing Studio, passwords, upload keys and AI model choices.") }.row()
+        }.screen().navigationTitle("Settings").task { await model.loadAdmin() }.refreshable { await model.loadAdmin() }
+    }
+    @ViewBuilder var processing: some View {
+        Section("Processing & AI") {
+            LabeledContent("Worker", value: model.info?.worker?.capitalized ?? "Unreported")
+            LabeledContent("Speech model", value: model.board?.models?.stt ?? "Unreported")
+            LabeledContent("Summary model", value: model.board?.models?.llm ?? "Unreported")
+            LabeledContent("Recordings", value: model.info?.recordings.map(String.init) ?? "Unreported")
+            LabeledContent(
+                "Original audio",
+                value: model.info?.audio_bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "Unreported")
+            LabeledContent("Retention", value: model.info?.retention?.capitalized ?? "Unreported")
+            let attention = model.board?.attention ?? []
+            if attention.isEmpty { Label("No failed or waiting jobs", systemImage: "checkmark.circle").foregroundStyle(Pal.accent) }
+            ForEach(attention) { job in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(job.label).font(.subheadline)
+                    Text(job.status.capitalized + (job.error.map { " · " + $0 } ?? "")).font(.caption).foregroundStyle(Pal.warn)
+                    if model.board?.recordings.contains(where: { $0.id == job.id }) == true {
+                        Menu("Retry") {
+                            Button("Regenerate summary") { retry(job.id, [:]) }
+                            Button("Reprocess everything") { retry(job.id, ["full": "true"]) }
+                        }
+                    }
+                }
+            }
+        }.row()
+    }
+    func retry(_ id: String, _ query: [String: String]) {
+        Task {
+            do {
+                _ = try await model.server.get(OK.self, "/api/recordings/" + id + "/retry", query: query, post: [:])
+                note = "Queued."
+                await model.loadAdmin()
+            } catch { note = model.explain(error) }
+        }
+    }
+}
+
+struct Wizard: View {
+    @EnvironmentObject var model: Model
+    @EnvironmentObject var radio: Radio
+    @Environment(\.dismiss) var dismiss
+    @State private var origin = ""
+    @State private var user = ""
+    @State private var password = ""
+    @State private var key = ""
+    @State private var generate = false
+    @State private var libraryOnly = true
+    @State private var deviceKey = ""
+    @State private var step = 0
+    @State private var pending = false
+    @State private var error: String?
+    let headings = ["Connect to server", "Find Pocket", "Sync preferences", "Initial checks"]
+    var body: some View {
+        NavigationStack {
+            Form {
+                ProgressView(value: Double(step + 1), total: 4)
+                if let error { Text(error).foregroundStyle(.orange) }
+                if step == 0 { account }
+                if step == 1 {
+                    if model.server.upload.isEmpty {
+                        Text("No upload key saved. Go back to create one before syncing.").foregroundStyle(
+                            .orange)
+                    }
+                    pairing
+                }
+                if step == 2 {
+                    Preferences()
+                    Button("Check device and server") {
+                        Task {
+                            pending = true
+                            await model.diagnose()
+                            pending = false
+                            step = 3
+                        }
+                    }.disabled(pending)
+                }
+                if step == 3 {
+                    ForEach(model.checks) { check in
+                        LabeledContent(check.id) {
+                            Text(check.result.rawValue).foregroundStyle(check.result.color)
+                        }
+                        if check.result != .passed { Text(check.tip).font(.caption) }
+                    }
+                    Button("Finish setup") { finish() }.buttonStyle(.borderedProminent)
+                }
+                if pending { ProgressView("Checking…") }
+            }.screen().navigationTitle(headings[step])
+                .toolbar {
+                    if step > 0 {
+                        Button("Back") {
+                            radio.stopScan()
+                            error = nil
+                            step -= 1
+                        }.disabled(pending)
+                    }
+                    Button("Close") { dismiss() }.disabled(pending)
+                }
+        }.onAppear { origin = model.server.url.absoluteString }
+            #if os(iOS)
+                .textInputAutocapitalization(.never)
+            #endif
+            .onDisappear { radio.stopScan() }.interactiveDismissDisabled(pending)
+    }
+    var account: some View {
+        Group {
+            Section("Server") {
+                TextField("HTTPS server", text: $origin).autocorrectionDisabled()
+                TextField("Username", text: $user).textContentType(.username).autocorrectionDisabled()
+                SecureField("Password", text: $password).textContentType(.password)
+                Toggle("Keep me signed in on this iPhone", isOn: $model.remember)
+                Text(
+                    "Sign in for your private library. Leave credentials blank to reuse this server’s saved session."
+                ).font(.caption)
+            }
+            Section("Pocket sync") {
+                Toggle("Set up device sync", isOn: Binding(get: { !libraryOnly }, set: { libraryOnly = !$0 }))
+                if !libraryOnly {
+                Toggle("Create a new iPhone key", isOn: $generate)
+                if !generate { SecureField("Existing iPhone key", text: $key) }
+                Text(
+                    "If this is your first sign-in, create a dedicated iPhone key for sync. An upload key alone cannot open the library."
+                ).font(.caption)
+                } else {
+                    Text("Browse the library without pairing a Pocket. Existing sync settings stay in place.").font(.caption)
+                }
+                Button(libraryOnly ? "Open library" : "Verify and continue") {
+                    Task {
+                        pending = true
+                        error = nil
+                        defer { pending = false }
+                        do {
+                            try await model.connect(
+                                origin: origin, user: user, password: password, key: libraryOnly ? "" : key, generate: !libraryOnly && generate)
+                            user = ""
+                            password = ""
+                            key = ""
+                            generate = false
+                            if libraryOnly {
+                                guard model.isSignedIn else { throw Problem("Enter your username and password.") }
+                                finish()
+                            } else { step = 1 }
+                        } catch { self.error = model.explain(error) }
+                    }
+                }.disabled(pending)
+            }
+        }
+    }
+    var pairing: some View {
+        Group {
+            Section("Bluetooth") {
+                Text(
+                    "Wait until the Mac releases Pocket. Use the existing 16-character session key from the Mac. Leave blank to reuse a saved key on this phone."
+                )
+                SecureField("Pocket session key", text: $deviceKey)
+                Button("Allow Bluetooth and scan") { radio.scan() }.disabled(pending)
+                if radio.power == .unauthorized { Text("Allow Bluetooth in Settings.") }
+                if radio.power == .poweredOff { Text("Turn Bluetooth on.") }
+                ForEach(radio.nearby.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
+                    Button(
+                        (radio.nearby[id]?.name ?? "Pocket") + " · "
+                            + (radio.signals[id].map { "\($0) dBm" } ?? "Unknown signal")
+                    ) {
+                        Task {
+                            pending = true
+                            error = nil
+                            defer { pending = false }
+                            do {
+                                try radio.choose(id, deviceKey)
+                                model.remaining = nil
+                                radio.stopScan()
+                                await model.sync(checkOnly: true)
+                                if radio.authenticated == true && radio.enumerated == true {
+                                    deviceKey = ""
+                                    step = 2
+                                } else {
+                                    error = model.status
+                                }
+                            } catch { self.error = model.explain(error) }
+                        }
+                    }.disabled(pending)
+                }
+            }
+            if radio.selected != nil {
+                Button("Keep existing pairing") {
+                    radio.stopScan()
+                    step = 2
+                }.disabled(pending)
+            }
+            Button("Use library for now") { finish() }.disabled(pending)
+        }
+    }
+    func finish() {
+        UserDefaults.standard.set(true, forKey: "configured")
+        dismiss()
+    }
+}

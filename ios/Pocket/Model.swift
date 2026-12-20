@@ -27,12 +27,29 @@ struct Check: Identifiable {
     }
 }
 
+enum Tab: Int, CaseIterable, Identifiable {
+    case today, journal, tasks, memory, settings
+    var id: Int { rawValue }
+    var title: String { ["Today", "Journal", "Tasks", "Memory", "Settings"][rawValue] }
+    var icon: String { ["sun.max", "book", "checklist", "brain.head.profile", "gearshape"][rawValue] }
+}
+
 @MainActor final class Model: ObservableObject {
     let radio = Radio()
+    let library = LibraryStore()
+    @Published private(set) var libraryID = UUID()
     let queue = Uploads.shared
     let monitor = NWPathMonitor()
     @Published var server: Server
     @Published var page: Page?
+    @Published var tab = Tab.today
+    @Published var searching = false
+    @Published var organizer: Organizer?
+    @Published var board: Board?
+    @Published var account: Account?
+    @Published var info: SystemInfo?
+    /// Preference the owner asked for on the server. Shown separately from what this phone applies.
+    @Published var requested: String?
     @Published var people = [Person]()
     @Published var cached: Date?
     @Published var revision = 0
@@ -51,15 +68,22 @@ struct Check: Identifiable {
     @AppStorage("method") var method = Method.auto
     @AppStorage("background") var background = false
     @AppStorage("cellular") var cellular = false
+    @AppStorage("appearance") var appearanceRaw = Appearance.system.rawValue
+    @AppStorage("remember") var remember = true
     private var started = false
     private var lastPass = Date.distantPast
     private var refreshing = false
+    private var refreshAgain = false
     private var selectedScope: String { server.scope }
     init() {
         server =
             (try? Server(UserDefaults.standard.string(forKey: "server") ?? Server.standard))
             ?? (try! Server(Server.standard))
+        if !UserDefaults.standard.bool(forKey: "remember") && UserDefaults.standard.object(forKey: "remember") != nil {
+            try? Vault.set("session-" + server.scope, "")
+        }
         isSignedIn = !server.token.isEmpty
+        library.reset(server, signedIn: isSignedIn)
         do { try queue.configure(server) } catch {
             message = "Could not open the queue. Unlock the phone and retry."
         }
@@ -127,7 +151,48 @@ struct Check: Identifiable {
             }
         }
     }
+    var appearance: Appearance {
+        Appearance(rawValue: appearanceRaw) ?? .system
+    }
+    func choose(_ value: Appearance) {
+        appearanceRaw = value.rawValue
+        guard isSignedIn else { return }
+        let target = server
+        Task {
+            do {
+                _ = try await target.get(Prefs.self, "/api/preferences", query: ["mode": value.rawValue], post: [:])
+            } catch { message = "Appearance saved on this iPhone only. " + explain(error) }
+        }
+    }
+    /// The library's local day, from the server's IANA zone. Never reuse yesterday's briefing as today's.
+    var zone: TimeZone { TimeZone(identifier: page?.timezone ?? info?.timezone ?? "") ?? .current }
+    var today: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = zone
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+    /// Server-side reports for this phone's gateway key, matched by the key prefix the server stores.
+    var gateway: Board.Gateway? {
+        guard let id = account?.upload_keys.first(where: {
+            $0.revoked == nil && !$0.prefix.isEmpty && server.upload.hasPrefix($0.prefix)
+        })?.id else { return nil }
+        return board?.gateways.first { $0.id == id }
+    }
+    /// Settings-only reads. Not part of the 45 s poll.
+    func loadAdmin() async {
+        guard isSignedIn else { return }
+        let target = server
+        let ticket = library.generation
+        if let (value, _) = try? await library.load(SystemInfo.self, from: target, path: "/api/system"), ticket == library.generation {
+            info = value
+        }
+        if let value = try? await target.get(Board.self, "/api/processing"), ticket == library.generation { board = value }
+        if let value = try? await target.get(Account.self, "/api/account"), ticket == library.generation { account = value }
+    }
     func explain(_ error: Error) -> String {
+        if error is SessionExpired { return "Session expired. Sign in under Settings." }
         if let problem = error as? Problem { return problem.message }
         if error is DecodingError { return "Unexpected server response. Check the OpenPocketPro version." }
         return "Could not complete the request. Check your connection and retry."
@@ -140,7 +205,7 @@ struct Check: Identifiable {
         }
         let health = try await target.get(OK.self, "/healthz")
         guard health.ok else { throw Problem("Server unavailable.") }
-        if !user.isEmpty || !password.isEmpty { try await target.login(user, password) }
+        if !user.isEmpty || !password.isEmpty { try await target.login(user, password, remember: remember) }
         var value = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if generate {
             guard value.isEmpty else { throw Problem("Choose either a new key or your existing key.") }
@@ -171,7 +236,7 @@ struct Check: Identifiable {
         }
         try queue.configure(target)
         UserDefaults.standard.set(target.url.absoluteString, forKey: "server")
-        if selectedScope != target.scope {
+        if selectedScope != target.scope || !user.isEmpty {
             page = nil
             people = []
             cached = nil
@@ -180,45 +245,81 @@ struct Check: Identifiable {
         }
         server = target
         isSignedIn = !target.token.isEmpty
+        library.reset(target, signedIn: isSignedIn)
+        libraryID = library.generation
+        libraryError = nil
         available = true
         revision += 1
         await heartbeat()
         await refresh()
     }
+    func clearOffline() throws {
+        defer { libraryID = library.generation }
+        page = nil
+        cached = nil
+        libraryError = "Offline copies cleared. Pull down to refresh."
+        try library.clear(server)
+    }
     func signOut() async throws {
         let current = server
-        if !current.token.isEmpty { _ = try? await current.get(OK.self, "/api/logout", post: [:]) }
+        let request = try? current.request("/api/logout", body: [:])
         try Vault.set("session-" + current.scope, "")
-        page = nil
-        people = []
-        cached = nil
         isSignedIn = false
+        people = []
+        organizer = nil
+        board = nil
+        account = nil
+        info = nil
         revision += 1
-        try current.cache.clear()
+        try clearOffline()
+        if let request { _ = try? await Server.network.data(for: request) }
     }
     func refresh() async {
-        guard isSignedIn, !refreshing else { return }
+        guard isSignedIn else { return }
+        if refreshing {
+            refreshAgain = true
+            return
+        }
         refreshing = true
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            if refreshAgain {
+                refreshAgain = false
+                Task { await refresh() }
+            }
+        }
         let target = server
+        let ticket = library.generation
         do {
-            let (p, stamp) = try await target.library(Page.self, "/api/timeline")
-            guard selectedScope == target.scope, isSignedIn else { return }
+            let (p, stamp) = try await library.load(Page.self, from: target, path: "/api/timeline")
+            guard ticket == library.generation, isSignedIn else { return }
+            let recovered = stamp == nil && (cached != nil || libraryError != nil)
             page = p
             cached = stamp
             available = stamp == nil
             libraryError = nil
-            if stamp == nil, let names = try? await target.get([Person].self, "/api/people"), isSignedIn,
-                selectedScope == target.scope
-            {
-                people = names
+            if recovered { revision += 1 }
+            let offline = stamp != nil
+            func fresh() -> Bool { ticket == library.generation && isSignedIn }
+            if let (names, _) = try? await library.load([Person].self, from: target, path: "/api/people", cacheOnly: offline),
+                fresh() { people = names }
+            if let (tasks, _) = try? await library.load(Organizer.self, from: target, path: "/api/organizer", cacheOnly: offline),
+                fresh() { organizer = tasks }
+            if !offline,
+                let (pref, _) = try? await library.load(Prefs.self, from: target, path: "/api/preferences"),
+                fresh(), pref.appearance != appearanceRaw, Appearance(rawValue: pref.appearance) != nil {
+                appearanceRaw = pref.appearance
             }
+        } catch is CancellationError {
+            return
+        } catch is SessionExpired {
+            guard ticket == library.generation else { return }
+            try? await signOut()
         } catch {
-            guard selectedScope == target.scope, isSignedIn else { return }
+            guard ticket == library.generation, isSignedIn else { return }
             libraryError = explain(error)
             if page != nil && cached == nil {
-                cached = target.cache.modified(
-                    target.cache.folder.appendingPathComponent(Data("/api/timeline".utf8).sha))
+                cached = target.cache.modified(target.cache.file("/api/timeline"))
             }
         }
     }
@@ -235,15 +336,33 @@ struct Check: Identifiable {
         fields["battery"] = radio.battery
         fields["last_sync"] = queue.ledger.last?.timeIntervalSince1970
         fields["transport"] = radio.transport
+        // Report only what Pocket actually answered. Unknown stays absent.
+        fields["firmware"] = radio.firmware
+        fields["used_mb"] = radio.usedMB
+        fields["total_mb"] = radio.totalMB
+        fields["preference"] = method == .ble ? "bluetooth" : "auto"
         if queue.warning != nil { fields["last_error"] = "UploadPending" }
         do {
-            _ = try await server.get(OK.self, "/api/gateway/status", post: fields, gateway: true)
+            let ack = try await server.get(GatewayAck.self, "/api/gateway/status", post: fields, gateway: true)
             credential = true
             available = true
+            adopt(ack.preference)
         } catch {
             credential = error is Problem ? false : nil
             if error is URLError { available = false }
         }
+    }
+    /// The first request seen is only recorded, so a stale server value cannot override a local choice.
+    /// Later changes made in the web app are applied here and reported back on the next heartbeat.
+    private func adopt(_ value: String?) {
+        guard let value, ["auto", "bluetooth"].contains(value) else { return }
+        requested = value
+        let key = "requestedPreference-" + server.scope
+        let last = UserDefaults.standard.string(forKey: key)
+        UserDefaults.standard.set(value, forKey: key)
+        guard let last, last != value, !busy else { return }
+        method = value == "bluetooth" ? .ble : .auto
+        message = "Transfer method set to \(method.rawValue) from your library settings."
     }
     func sync(checkOnly: Bool = false) async {
         guard !busy else { return }
@@ -389,5 +508,38 @@ struct Check: Identifiable {
                 "Enable background sync. iOS decides when the app runs."),
             Check("Server processing", processing, "Sign in and check failed jobs in administration."),
         ]
+    }
+}
+
+extension Model {
+    /// Writes the whole entry, then re-reads the organizer. Never patch local state from a guess.
+    @discardableResult func save(_ item: Item) async -> Bool {
+        do {
+            _ = try await server.get(Saved.self, "/api/entries", post: item.body)
+            await refresh()
+            return true
+        } catch {
+            message = explain(error)
+            return false
+        }
+    }
+    /// Local ISO date n days from today in the library's zone.
+    func day(offset days: Int) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = zone
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: calendar.date(byAdding: .day, value: days, to: Date()) ?? Date())
+    }
+    var greeting: String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        switch calendar.component(.hour, from: Date()) {
+        case 5..<12: return "Good morning"
+        case 12..<18: return "Good afternoon"
+        default: return "Good evening"
+        }
     }
 }

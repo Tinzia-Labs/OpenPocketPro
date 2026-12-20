@@ -7,6 +7,8 @@ func reject<T>(_ block: () throws -> T) {
     } catch {}
 }
 let day = "2026-03-28"
+let events = Wire.messages(Data("MCU&STA&PH260328001919\0MCU&STO\r\n".utf8))
+precondition(events == [["STA", "PH260328001919"], ["STO"]])
 let entries = Wire.messages(Data("MCU&DIRS&2026-03-28\0MCU&DIRS_SUM&001".utf8))
 let dirs = try Wire.listing(entries)
 precondition(dirs == [day])
@@ -221,3 +223,56 @@ let status = try JSONDecoder().decode(Processing.self, from: Data("""
     """.utf8))
 precondition(status.failureCount(pending: 2) == 1 && status.failureCount(pending: 1) == nil)
 print("PASS · recording failures exclude summary jobs and mismatched snapshots")
+
+// Exercise the production on-disk outbox with isolated synthetic bytes, including
+// process termination at each side of the two atomic writes.
+func checkOutboxRecovery() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let disk = Outbox(folder: root)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = UUID().uuidString + "-" + clip.filename
+    let pending = Pending(file: file, fingerprint: clip.identity, hash: ble.sha)
+    let intent = root.appendingPathComponent("staging.json")
+    let target = root.appendingPathComponent(file)
+    let payload = try JSONEncoder().encode(pending)
+    try Files.write(payload, to: intent)
+    let incomplete = try disk.restore()
+    precondition(incomplete.needs(clip.identity) && incomplete.pending.isEmpty)
+    try Files.write(payload, to: intent)
+    try Files.write(ble, to: target)
+    let recovered = try disk.restore()
+    precondition(recovered.pending.count == 1 && !recovered.needs(clip.identity))
+    try Files.write(payload, to: intent)
+    let again = try disk.restore()
+    precondition(again.pending.count == 1)
+    reject { try disk.confirm(file: file, receipt: "different", ledger: again) }
+    let retained = try disk.restore()
+    let verified = try disk.verifiedFile(pending)
+    precondition(retained.sent.isEmpty && retained.pending.count == 1 && verified == target)
+    try Files.write(Data([1, 2, 3]), to: target)
+    reject { try disk.verifiedFile(pending) }
+    precondition(FileManager.default.fileExists(atPath: target.path))
+    try Files.write(ble, to: target)
+    let second = Pending(file: UUID().uuidString + "-" + clip.filename, fingerprint: "second", hash: ble.sha)
+    let both = try disk.enqueue(ble, entry: second, ledger: retained)
+    let duplicate = try disk.enqueue(ble, entry: second, ledger: both)
+    precondition(duplicate.pending.map(\.file) == [file, second.file])
+    _ = try disk.confirm(file: file, receipt: ble.sha, ledger: duplicate)
+    let restarted = try disk.restore()
+    precondition(restarted.sent.contains(clip.identity) && restarted.pending.map(\.file) == [second.file])
+    precondition(!FileManager.default.fileExists(atPath: target.path))
+    reject { try disk.confirm(file: file, receipt: ble.sha, ledger: restarted) }
+    _ = try disk.confirm(file: second.file, receipt: ble.sha, ledger: restarted)
+    let empty = try disk.restore()
+    precondition(empty.pending.isEmpty && empty.sent.count == 2)
+    // An old intent for an already acknowledged clip must never requeue it.
+    try Files.write(payload, to: intent)
+    try Files.write(ble, to: target)
+    let replay = try disk.restore()
+    precondition(replay.pending.isEmpty && replay.sent == empty.sent)
+    precondition(!FileManager.default.fileExists(atPath: target.path))
+    reject { try disk.verifiedFile(Pending(file: "../outside.mp3", fingerprint: "", hash: "")) }
+}
+try checkOutboxRecovery()
+print("PASS · disk queue recovery, repeated launches, local corruption, receipt mismatch and deletion order")

@@ -23,6 +23,11 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
     private var central: CBCentralManager?
     private var peer: CBPeripheral?
     private var channel: CBCharacteristic?
+    private var audioChannel: CBCharacteristic?
+    private var discoveredPeer: CBPeripheral?
+    private var candidate: (id: UUID, key: String)?
+    private(set) var listening = false
+    var onRecordingStopped: (() -> Void)?
     private var ready = Set<CBUUID>()
     private var inbox = [[String]]()
     private var buffer: BLEBuffer?
@@ -38,7 +43,24 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         watching = true
         scan()
     }
-    func stopWatch() { if watching { stopScan() } }
+    func stopWatch() {
+        if watching { stopScan() }
+        if listening { release() }
+    }
+
+    // Keep only the control subscription while idle. The device sends MCU&STO
+    // when a recording ends. A timer alone cannot wake a suspended iPhone.
+    func listenForStop() -> Bool {
+        guard connected, authenticated == true, peer?.identifier == selected,
+            ready.contains(meta), !interrupted || recording else { return false }
+        listening = true
+        interrupted = false
+        if let audioChannel, audioChannel.isNotifying {
+            ready.remove(audio)
+            peer?.setNotifyValue(false, for: audioChannel)
+        }
+        return true
+    }
     @Published var power: CBManagerState = .unknown
     @Published var nearby = [UUID: CBPeripheral]()
     @Published var signals = [UUID: Int]()
@@ -72,7 +94,15 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         guard Wire.validKey(value) else {
             throw Problem("Enter the existing 16-character Pocket key from the Mac.")
         }
-        try Vault.set(slot, value)
+        // Leave the saved pairing intact until this Pocket accepts the key.
+        candidate = (id, value)
+        discoveredPeer = p
+        authenticated = nil
+        enumerated = nil
+    }
+    private func savePairing(_ p: CBPeripheral, key: String) throws {
+        let id = p.identifier
+        try Vault.set("device-" + id.uuidString, key)
         if selected != id {
             battery = nil
             storage = nil
@@ -87,6 +117,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         }
         UserDefaults.standard.set(id.uuidString, forKey: "peer")
         UserDefaults.standard.set(p.name ?? "Pocket", forKey: "deviceName")
+        candidate = nil
     }
     func activate() {
         if central == nil {
@@ -118,6 +149,12 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         } else {
             interrupted = true
             connected = false
+            discoveredPeer = nil
+            socket?.cancel()
+            if listening {
+                release()
+                watch()
+            }
         }
     }
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
@@ -137,7 +174,10 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
                 scanning = true
             }
         }
-        if power == .poweredOn { onRestore?() }
+        if power == .poweredOn {
+            if restored != nil { onRestore?() }
+            else if scanning { beginScan() }
+        }
     }
     func centralManager(
         _ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any],
@@ -150,6 +190,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         if p.identifier == selected {
             discovered = true
             if watching {
+                discoveredPeer = p
                 stopScan()
                 onPresence?()
             }
@@ -176,6 +217,10 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         connected = false
         interrupted = true
         socket?.cancel()
+        if listening {
+            release()
+            watch()
+        }
     }
     func peripheral(_ p: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
         if error == nil && RSSI.intValue != 127 { signals[p.identifier] = RSSI.intValue }
@@ -188,18 +233,26 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         p.discoverCharacteristics([meta, audio], for: s)
     }
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
-        guard p === peer else { return }
-        for c in s.characteristics ?? [] where c.uuid == meta || c.uuid == audio {
-            if c.uuid == meta { channel = c }
-            if c.isNotifying { ready.insert(c.uuid) } else { p.setNotifyValue(true, for: c) }
+        guard p === peer, error == nil else { lost(p); return }
+        for c in s.characteristics ?? [] {
+            if c.uuid == meta {
+                channel = c
+                if c.isNotifying { ready.insert(meta) } else { p.setNotifyValue(true, for: c) }
+            } else if c.uuid == audio {
+                audioChannel = c
+                if c.isNotifying { ready.insert(audio) }
+            }
         }
+        if channel == nil || audioChannel == nil { lost(p) }
     }
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
-        guard p === peer, c.isNotifying, error == nil else {
+        guard p === peer, error == nil else {
             lost(p)
             return
         }
-        ready.insert(c.uuid)
+        if c.isNotifying { ready.insert(c.uuid) }
+        else if c.uuid == audio { ready.remove(audio) }
+        else { lost(p) }
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         guard p === peer, let value = c.value, error == nil else {
@@ -211,6 +264,14 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             return
         }
         for message in Wire.messages(value) {
+            if listening {
+                if message.first == "STA" { recording = true }
+                if message.first == "STO" {
+                    recording = false
+                    onRecordingStopped?()
+                }
+                continue
+            }
             if message.first == "STA" {
                 recording = true
                 interrupted = true
@@ -235,6 +296,9 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         }
     }
     func release() {
+        listening = false
+        candidate = nil
+        discoveredPeer = nil
         stopScan()
         if let peer { central?.cancelPeripheralConnection(peer) }
         if let restored { central?.cancelPeripheralConnection(restored) }
@@ -242,6 +306,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         restored = nil
         connected = false
         channel = nil
+        audioChannel = nil
         ready.removeAll()
         buffer = nil
         inbox = []
@@ -251,7 +316,15 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         socket?.cancel()
     }
     func open() async throws {
-        guard let id = selected, Wire.validKey(Vault.get(keyName)) else {
+        if candidate == nil && listening && connected && peer?.identifier == selected {
+            listening = false
+            enumerated = nil
+            state = try await ask("STE", "STE")
+            guard state == "0", !recording else { throw Problem("Pocket is busy. Retry when idle.") }
+            return
+        }
+        let key = candidate?.key ?? Vault.get(keyName)
+        guard let id = candidate?.id ?? selected, Wire.validKey(key) else {
             throw Problem("Run Pocket setup first.")
         }
         activate()
@@ -262,9 +335,16 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         state = nil
         try await wait(10) { power == .poweredOn }
         stopWatch()
-        if let restored {
+        if let restored, restored.identifier == id {
             peer = restored
             self.restored = nil
+            discovered = true
+        } else if let found = discoveredPeer, found.identifier == id {
+            // iOS can coalesce duplicate advertisements while backgrounded.
+            // The discovery that woke this process is sufficient to connect.
+            peer = found
+            discoveredPeer = nil
+            discovered = true
         } else {
             scan()
             do { try await wait(15) { nearby[id] != nil } } catch {
@@ -280,11 +360,12 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         } else if p.state != .connecting {
             central?.connect(p)
         }
-        try await wait(15) { ready.contains(meta) && ready.contains(audio) }
-        guard try await ask("SK&" + Vault.get(keyName), "SK") == "OK" else {
+        try await wait(15) { ready.contains(meta) && audioChannel != nil }
+        guard try await ask("SK&" + key, "SK") == "OK" else {
             authenticated = false
             throw Problem("Pocket rejected this key. Use the Mac’s existing key. Do not reset Pocket.")
         }
+        if candidate != nil { try savePairing(p, key: key) }
         authenticated = true
         seen = Date()
         battery = nil
@@ -346,6 +427,11 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         return n
     }
     func download(_ file: Clip, wifi: Bool) async throws -> Data {
+        guard let peer, let audioChannel, !recording else { throw Problem.disconnected }
+        if !ready.contains(audio) {
+            peer.setNotifyValue(true, for: audioChannel)
+            try await wait(8) { ready.contains(audio) }
+        }
         transport = wifi ? "Wi-Fi" : "Bluetooth"
         progress = 0
         defer {

@@ -9,7 +9,7 @@ import SwiftUI
     #if os(iOS)
         @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     #endif
-    @StateObject private var model = Model()
+    @StateObject private var model = Model.shared
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {

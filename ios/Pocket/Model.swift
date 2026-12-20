@@ -35,6 +35,7 @@ enum Tab: Int, CaseIterable, Identifiable {
 }
 
 @MainActor final class Model: ObservableObject {
+    static let shared = Model()
     let radio = Radio()
     let library = LibraryStore()
     @Published private(set) var libraryID = UUID()
@@ -71,6 +72,7 @@ enum Tab: Int, CaseIterable, Identifiable {
     @AppStorage("cellular") var cellular = false
     @AppStorage("appearance") var appearanceRaw = Appearance.system.rawValue
     @AppStorage("remember") var remember = true
+    private var inBackground = false
     private var started = false
     private var lastPass = Date.distantPast
     private var refreshing = false
@@ -91,15 +93,29 @@ enum Tab: Int, CaseIterable, Identifiable {
     }
     func phase(_ phase: ScenePhase) {
         active = phase == .active
+        inBackground = phase == .background
         if active {
+            if radio.listening { status = "Ready" }
             radio.stopWatch()
             revision += 1
             Task {
-                await refresh()
+                // Protected data can become available after a locked background launch.
+                do { try queue.configure(server) } catch { message = explain(error) }
                 await queue.drain()
+                await refresh()
             }
-        } else if phase == .background && background && !busy && !setup && !server.upload.isEmpty {
+        } else if inBackground && canAutoSync && !busy && !radio.listening {
             radio.watch()
+        }
+    }
+    private var canAutoSync: Bool {
+        background && !setup && radio.selected != nil && !server.upload.isEmpty
+    }
+    private func automaticPass() {
+        guard canAutoSync, !busy else { return }
+        Task {
+            guard canAutoSync, !busy else { return }
+            await sync(automatic: true)
         }
     }
     func start() {
@@ -109,16 +125,12 @@ enum Tab: Int, CaseIterable, Identifiable {
         queue.onChange = { [weak self] in
             Task {
                 await self?.heartbeat()
-                await self?.refresh()
+                if self?.active == true { await self?.refresh() }
             }
         }
-        radio.onRestore = { [weak self] in Task { await self?.sync() } }
-        radio.onPresence = { [weak self] in
-            guard let self, self.background, !self.busy, !self.setup, !self.server.upload.isEmpty else {
-                return
-            }
-            Task { await self.sync() }
-        }
+        radio.onRestore = { [weak self] in self?.automaticPass() }
+        radio.onPresence = { [weak self] in self?.automaticPass() }
+        radio.onRecordingStopped = { [weak self] in self?.automaticPass() }
         if background && radio.selected != nil { radio.activate() }
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
@@ -127,12 +139,12 @@ enum Tab: Int, CaseIterable, Identifiable {
                 self.online = path.status == .satisfied
                 if self.online == true {
                     self.revision += 1
-                    await self.queue.drain()
-                    await self.refresh()
+                    await self.queue.drain(force: wasOnline == false)
+                    if self.active { await self.refresh() }
                     await self.heartbeat()
                 } else {
                     self.available = false
-                    if wasOnline != false && self.isSignedIn {
+                    if wasOnline != false && self.isSignedIn && self.active {
                         self.revision += 1
                         await self.refresh()
                     }
@@ -141,12 +153,9 @@ enum Tab: Int, CaseIterable, Identifiable {
         }
         monitor.start(queue: DispatchQueue(label: "Pocket.path"))
         Task {
-            await refresh()
             while !Task.isCancelled {
-                if background && !setup && !server.upload.isEmpty && radio.selected != nil
-                    && -lastPass.timeIntervalSinceNow > 90
-                {
-                    await sync()
+                if canAutoSync && !radio.listening && -lastPass.timeIntervalSinceNow > 90 {
+                    await sync(automatic: true)
                 }
                 if active || background {
                     await queue.drain()
@@ -383,18 +392,36 @@ enum Tab: Int, CaseIterable, Identifiable {
         requested = value
         let key = "requestedPreference-" + server.scope
         let last = UserDefaults.standard.string(forKey: key)
+        guard !busy || last == nil else { return }
         UserDefaults.standard.set(value, forKey: key)
-        guard let last, last != value, !busy else { return }
+        guard let last, last != value else { return }
         method = value == "bluetooth" ? .ble : .auto
         message = "Transfer method set to \(method.rawValue) from your library settings."
     }
-    func sync(checkOnly: Bool = false) async {
+    func sync(checkOnly: Bool = false, automatic: Bool = false) async {
         guard !busy else { return }
         busy = true
         lastPass = Date()
+        var finished = false
         defer {
             busy = false
-            radio.release()
+            let waitingForStop = radio.recording || (radio.state.map { $0 != "0" } ?? false)
+            if inBackground && canAutoSync && (finished || waitingForStop), radio.listenForStop() {
+                status = "Listening for Pocket to finish recording"
+            } else {
+                let shouldWatch = inBackground && canAutoSync && radio.authenticated != false && radio.power != .unauthorized
+                radio.release()
+                if shouldWatch && radio.power != .poweredOn {
+                    // Power restoration can wake a suspended central without a timer.
+                    radio.watch()
+                } else if shouldWatch && !finished {
+                    // Avoid an immediate rediscovery loop on repeated failures.
+                    Task {
+                        try? await Task.sleep(for: .seconds(15))
+                        if inBackground && canAutoSync && !busy && !radio.listening { radio.watch() }
+                    }
+                }
+            }
             Task { await heartbeat() }
         }
         status = "Looking for Pocket…"
@@ -403,7 +430,8 @@ enum Tab: Int, CaseIterable, Identifiable {
             try queue.configure(server)
             message = nil
             await queue.drain(force: true)
-            var wifi = method != .ble && (active || method == .wifi)
+            // Automatic passes cannot depend on a manual Wi-Fi join.
+            var wifi = !automatic && method != .ble && active
             var retries = 0
             while true {
                 do {
@@ -440,17 +468,18 @@ enum Tab: Int, CaseIterable, Identifiable {
                         remaining = max(0, (remaining ?? 1) - 1)
                         if !wifi { await queue.drain() }
                     }
-                    if todo.isEmpty && queue.ledger.pending.isEmpty && !server.upload.isEmpty {
+                    if active && todo.isEmpty && queue.ledger.pending.isEmpty && !server.upload.isEmpty {
                         await heartbeat()
                         if credential == true { try queue.recordEmptySync() }
                     }
+                    finished = true
                     status = "Checked Pocket · " + Date().formatted(date: .omitted, time: .shortened)
                     break
                 } catch {
-                    radio.release()
-                    if radio.authenticated == false || checkOnly || radio.state.map({ $0 != "0" }) == true {
+                    if radio.recording || radio.authenticated == false || checkOnly || radio.state.map({ $0 != "0" }) == true {
                         throw error
                     }
+                    radio.release()
                     if wifi && radio.wifiPassed == false {
                         guard method == .auto else { throw Problem.wifi }
                         wifi = false
@@ -464,7 +493,6 @@ enum Tab: Int, CaseIterable, Identifiable {
                 }
             }
         } catch { status = explain(error) }
-        radio.release()
         await queue.drain()
     }
     var freeBytes: Int64 {

@@ -31,12 +31,25 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
         MainActor.assumeIsolated {
             let done = Uploads.shared.finished
             Uploads.shared.finished = nil
-            done?()
+            Task { @MainActor in
+                await Uploads.shared.drain()
+                done?()
+            }
         }
     }
 }
 #if os(iOS)
     final class AppDelegate: NSObject, UIApplicationDelegate {
+        func application(
+            _ application: UIApplication,
+            didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+        ) -> Bool {
+            // A Bluetooth or URLSession relaunch may have no visible SwiftUI scene.
+            let model = Model.shared
+            model.start()
+            if application.applicationState == .background { model.phase(.background) }
+            return true
+        }
         func application(
             _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
             completionHandler: @escaping () -> Void
@@ -73,24 +86,24 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
     }()
     lazy var foreground = URLSession(
         configuration: .ephemeral, delegate: TransferDelegate(), delegateQueue: .main)
-    var folder: URL { get throws { try Files.directory("Outbox-" + server.scope) } }
+    var outbox: Outbox { get throws { try Outbox(folder: Files.directory("Outbox-" + server.scope)) } }
     func configure(_ target: Server) throws {
         if loaded && server.scope == target.scope { return }
         guard active == nil, !starting, ledger.pending.isEmpty else {
             throw Problem("Finish pending uploads before switching servers.")
         }
+        let next = try Outbox(folder: Files.directory("Outbox-" + target.scope)).restore()
         server = target
-        loaded = false
-        let url = try folder.appendingPathComponent("ledger.json")
-        ledger =
-            FileManager.default.fileExists(atPath: url.path)
-            ? try JSONDecoder().decode(Ledger.self, from: Data(contentsOf: url)) : Ledger()
+        ledger = next
+        warning = nil
+        failures = 0
+        retryAt = .distantPast
         loaded = true
         _ = background
     }
     func persist(_ next: Ledger) throws {
         guard loaded else { throw Problem("Unlock the phone to access the queue.") }
-        try Files.write(JSONEncoder().encode(next), to: folder.appendingPathComponent("ledger.json"))
+        try outbox.persist(next)
         ledger = next
     }
     func recordEmptySync() throws {
@@ -99,15 +112,19 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
         try persist(next)
     }
     func enqueue(_ bytes: Data, file: Clip, key: String) async throws {
-        let digest = await Task.detached(priority: .utility) { bytes.sha }.value
+        guard loaded else { throw Problem("Unlock the phone to access the queue.") }
         guard ledger.needs(key) else { return }
-        let name = UUID().uuidString + "-" + file.filename
-        let url = try folder.appendingPathComponent(name)
-        try Files.write(bytes, to: url)
-        var next = ledger
-        next.pending.append(Pending(file: name, fingerprint: key, hash: digest))
-        do { try persist(next) } catch {
-            try? FileManager.default.removeItem(at: url)
+        let scope = server.scope
+        let digest = await Task.detached(priority: .utility) { bytes.sha }.value
+        guard loaded, scope == server.scope else { throw Problem.disconnected }
+        guard ledger.needs(key) else { return }
+        let entry = Pending(file: UUID().uuidString + "-" + file.filename, fingerprint: key, hash: digest)
+        let disk = try outbox
+        do {
+            ledger = try disk.enqueue(bytes, entry: entry, ledger: ledger)
+        } catch {
+            // Retry recovery on this wake as well as after a cold launch.
+            if let recovered = try? disk.restore() { ledger = recovered }
             throw error
         }
     }
@@ -117,15 +134,19 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
         starting = true
         defer { starting = false }
         let existing = await background.allTasks
-        guard existing.isEmpty, ledger.pending.first?.file == first.file else { return }
-        do {
-            let file = try folder.appendingPathComponent(first.file)
-            let actual = try await Task.detached(priority: .utility) {
-                try Data(contentsOf: file, options: .mappedIfSafe).sha
-            }.value
-            guard actual == first.hash else {
-                throw Problem("Local checksum mismatch. File retained for review.")
+        guard ledger.pending.first?.file == first.file else { return }
+        if !existing.isEmpty {
+            // A launch can interrupt uploadTask creation before resume().
+            for task in existing where task.state == .suspended {
+                if task.taskDescription == first.file { task.resume() }
+                else if task.taskDescription == nil { task.cancel() }
             }
+            return
+        }
+        do {
+            let disk = try outbox
+            let file = try await Task.detached(priority: .utility) { try disk.verifiedFile(first) }.value
+            guard ledger.pending.first?.file == first.file else { return }
             var r = try server.request("/api/recordings", gateway: true)
             r.httpMethod = "POST"
             r.setValue("audio/mpeg", forHTTPHeaderField: "Content-Type")
@@ -150,18 +171,15 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
         }
     }
     func complete(_ file: String, response: URLResponse?, data: Data, failed interrupted: Bool) {
+        guard active == nil || active == file, ledger.pending.first?.file == file else { return }
         active = nil
         progress = nil
-        guard ledger.pending.contains(where: { $0.file == file }) else { return }
         defer { onChange?() }
         do {
             guard !interrupted, let response else { throw Problem("Upload interrupted. Will retry.") }
             _ = try server.check(response)
             let receipt = try JSONDecoder().decode(Receipt.self, from: data)
-            var next = ledger
-            try next.confirm(file: file, returned: receipt.id)
-            try persist(next)
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+            ledger = try outbox.confirm(file: file, receipt: receipt.id, ledger: ledger)
             warning = nil
             failures = 0
             retryAt = .distantPast

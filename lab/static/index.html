@@ -3,30 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#102d31">
+<meta name="theme-color" content="#101c32">
 <title>OpenPocketPro</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/workspace.css">
+<script defer src="/workspace.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
-<header><img src="/icon.svg" width="40" height="40" alt="">OpenPocketPro <small>BETA</small>
-<button id="lock" hidden>Log out</button></header>
+<header id="rail"><div class="brand"><img src="/icon.svg" width="34" height="34" alt="">OpenPocket<span>Pro</span></div>
 <nav hidden id="tabs" aria-label="Main">
-<button id="home-link">Timeline</button><button id="people-link">People</button>
-<button id="jobs-link">Processing</button><button id="settings-link">Account</button></nav>
-<main>
+<button id="today-link">Today</button><button id="home-link">Journal</button>
+<button id="tasks-link">Tasks</button><button id="memory-link">Memory</button>
+<button id="settings-link">Settings</button></nav>
+<button id="lock" hidden>Log out</button></header>
+<div id="top" hidden><button id="lookup"><span>Search everything</span><kbd>⌘ K</kbd></button>
+<button id="indicator" aria-label="Devices and synchronization"></button></div>
+<dialog id="finder" aria-label="Global search">
+<div class="row"><h2>Search everything</h2><button class="close" aria-label="Close search">×</button></div>
+<input id="query" type="search" maxlength="300" placeholder='Search words or "exact phrases"' aria-label="Search everything">
+<div class="filters"><label>From<input type="date" id="after"></label><label>Through<input type="date" id="before"></label>
+<label>Participant<select id="participant"><option value="">Everyone</option></select></label></div>
+<div id="matches" aria-live="polite"></div></dialog>
+<dialog id="editor"><form id="entry-form"></form></dialog>
+<div id="layout"><main>
+<p id="message" role="status"></p><p id="network" role="status" hidden></p><p id="loading" hidden>Opening your library…</p>
+<section hidden id="today"></section><section hidden id="tasks"></section><section hidden id="memory"></section>
+<section hidden id="preferences"></section><section hidden id="devices-page"></section>
 <section hidden id="studio"></section>
 <section hidden id="jobs">
-<h1>Processing</h1>
-<div id="devices"></div>
+<button id="jobs-back">‹ Settings</button><h1>Processing</h1>
+<div id="devices" hidden></div>
 <h2>Local models</h2>
 <form id="models"><label>Transcription<select id="stt"></select></label>
 <label>Summary<select id="llm"></select></label><button class="primary">Save model choices</button></form>
 <div id="queue"></div>
 </section>
-<p id="message" role="status"></p>
 <form hidden id="setup">
 <h1>Create administrator</h1>
 <p>First run only. Enter the setup key from the server configuration.</p>
@@ -43,30 +57,30 @@
 <button class="primary">Sign in</button>
 </form>
 <section hidden id="settings">
-<div class="row"><button id="settings-back">‹ Timeline</button><h1>Account</h1></div>
+<div class="row"><button id="settings-back">‹ Settings</button><h1>Account</h1></div>
 <p id="account-name"></p>
 <h2>Change password</h2>
 <form id="password-form"><input id="current-password" type="password" required autocomplete="current-password" placeholder="Current password"><input id="new-password" type="password" required minlength="12" autocomplete="new-password" placeholder="New password (12 characters minimum)"><button class="primary">Update password</button></form>
 <h2>Upload keys</h2><p>Keys are shown once when created. Revoke a key to stop that device from uploading.</p>
 <form id="key-form"><input id="key-name" maxlength="64" placeholder="Key name, e.g. MacBook Air"><button class="primary">Create upload key</button></form>
 <output id="new-key" hidden></output><div id="upload-keys"></div>
-<h2>Gateway status</h2><div id="gateway-status"></div>
+<div id="gateway-status" hidden></div><button id="signout">Sign out</button>
 </section>
 <section hidden id="people">
-<div class="row"><button id="people-back">‹ Timeline</button><h1>People</h1></div>
+<div class="row"><button id="people-back">‹ Memory</button><h1>People</h1></div>
 <p>Voice matches stay on this server. Suggestions need your confirmation; labels are never inferred from conversation topics.</p>
 <form id="person-form"><input id="person-name" required maxlength="80" placeholder="Add a person"><button class="primary">Add person</button></form>
 <div id="people-list"></div>
 </section>
 <section hidden id="library">
-<div class="row"><h1>Timeline</h1><button class="primary" id="add">+ Import</button></div>
+<div class="row"><h1>Journal</h1><button class="primary" id="add">+ Import</button></div>
 <input id="file" type="file" accept=".mp3,.m4a,.wav,.webm,.mp4" hidden>
-<input type="search" id="search" placeholder="Search names, summaries and transcripts" aria-label="Search recordings">
+<div id="journal-modes" class="pills"></div><div class="filters"><input type="search" id="search" placeholder="Filter journal" aria-label="Search recordings"><input id="journal-date" type="date" aria-label="Journal date"></div>
 <div class="muted" id="timezone"></div><div id="list"></div>
 <div class="row"><button id="prev">Newer</button><button id="next">Older</button></div>
 </section>
 <article hidden id="detail">
-<button id="back">‹ Timeline</button>
+<button id="back">‹ Journal</button>
 <h1 id="name"></h1><p id="status"></p>
 <div class="player"><audio controls preload="metadata" playsinline></audio></div>
 <div id="chapter-actions" class="row"></div>
@@ -76,6 +90,6 @@
 <h2 id="speaker-heading" hidden>Speakers</h2><div id="speakers"></div>
 <h2>Transcript</h2><input id="find" type="search" placeholder="Find a phrase or speaker" aria-label="Search this transcript"><div id="words"></div>
 </article>
-</main>
+</main><aside hidden id="context"></aside></div>
 </body>
 </html>

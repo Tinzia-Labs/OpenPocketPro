@@ -158,6 +158,10 @@ def load(db, cid):
     data["parts"] = json.loads(data["parts"])
     title, data["marked"] = organizer.metadata(db,data["parts"][0])
     data["title"] = title or data["title"]
+    previous = db.execute("""SELECT id FROM conversations WHERE day=? AND active=1
+       AND (julianday(start),id)<(julianday(?),?) ORDER BY julianday(start) DESC,id DESC LIMIT 1""",
+       (data["day"],data["start"],cid)).fetchone()
+    data["previous"] = previous[0] if previous else None
     for part in data["parts"]:
         part["translations"] = dict(db.execute("SELECT language,translation FROM translations WHERE source=? AND ordinal=?",
                                                 (part.get("source"),part.get("ordinal"))))

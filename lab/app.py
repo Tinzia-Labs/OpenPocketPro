@@ -873,6 +873,17 @@ def revoke_upload_key(key_id: str):
     return {"ok": True}
 
 
+@app.get("/api/system", dependencies=[Depends(owner)])
+def system_info():
+    with database() as db:
+        count, size = db.execute("SELECT count(*),coalesce(sum(bytes),0) FROM recordings").fetchone()
+    return {"worker": "stopped" if app.state.worker.done() else "running",
+            "timezone":str(daily.ZONE), "recordings":count,"audio_bytes":size,
+            "retention":"indefinite","index":"sqlite-fts5",
+            "languages":studio.LANGUAGES if studio.local_ollama() else [],
+            "design":json.loads((STATIC / "tokens.json").read_text())}
+
+
 @app.get("/healthz")
 def health():
     if app.state.worker.done():

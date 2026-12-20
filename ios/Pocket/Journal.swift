@@ -20,6 +20,7 @@ struct Journal: View {
     @State private var marked = false
     @State private var older = [Day]()
     @State private var filtered = [Day]()
+    @State private var requestID = UUID()
     @State private var olderMore: Bool?
     @State private var filteredMore = false
     @State private var loading = false
@@ -54,6 +55,11 @@ struct Journal: View {
                     if dated { DatePicker("Date", selection: $date, displayedComponents: .date) }
                 }
             }.row()
+            if !library.recent.isEmpty {
+                NavigationLink { RecentList() } label: {
+                    Label("Available offline (\(library.recent.count))", systemImage: "arrow.down.circle")
+                }.row()
+            }
             if let cached = model.cached {
                 Label("Offline copy · " + cached.formatted(), systemImage: "icloud.slash").foregroundStyle(Pal.warn).row()
             }
@@ -84,6 +90,11 @@ struct Journal: View {
             .task(id: [participant, dateKey, String(marked), String(model.revision)]) {
                 older = []
                 olderMore = nil
+                requestID = UUID()
+                loading = false
+                error = nil
+                filtered = []
+                filteredMore = false
                 guard !unfiltered else { return }
                 await fetch(offset: 0, replace: true)
             }
@@ -97,9 +108,11 @@ struct Journal: View {
         await fetch(offset: unfiltered ? days.count : filtered.count, replace: false)
     }
     func fetch(offset: Int, replace: Bool) async {
+        let ticket = UUID()
+        requestID = ticket
         loading = true
         error = nil
-        defer { loading = false }
+        defer { if ticket == requestID { loading = false } }
         var query = ["offset": String(offset)]
         if !participant.isEmpty { query["participant"] = participant }
         if !dateKey.isEmpty { query["date"] = dateKey }
@@ -107,6 +120,7 @@ struct Journal: View {
         do {
             let page = try await model.server.get(Page.self, "/api/timeline", query: query)
             try Task.checkCancellation()
+            guard ticket == requestID else { return }
             if unfiltered {
                 older += page.days
                 olderMore = page.more
@@ -117,6 +131,7 @@ struct Journal: View {
         } catch is CancellationError {
             return
         } catch {
+            guard ticket == requestID, !Task.isCancelled else { return }
             self.error = model.explain(error)
             if replace { filtered = [] }
         }

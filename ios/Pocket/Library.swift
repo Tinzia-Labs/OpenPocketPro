@@ -258,7 +258,7 @@ struct Detail: View {
     @State private var notice: String?
     @State private var change: Change?
     var path: String { "/api/conversations/" + id }
-    var offline: Bool { stamp != nil }
+    var offline: Bool { stamp != nil || model.online == false }
     var body: some View {
         ScrollViewReader { proxy in
             content.onChange(of: item?.id) { _, _ in
@@ -322,16 +322,21 @@ struct Detail: View {
                 }.font(.caption).foregroundStyle(Pal.muted)
                 let names = Set(item.parts.flatMap { $0.people ?? [] }).sorted()
                 if !names.isEmpty { Label(names.joined(separator: ", "), systemImage: "person.2").font(.subheadline) }
-                if let first = item.parts.first {
-                    Button {
-                        play(first)
+                let sources = item.sources
+                if sources.count > 1 {
+                    Menu {
+                        ForEach(sources, id: \.recording) { part in
+                            Button(part.file) { play(part) }
+                        }
                     } label: {
+                        Label("Play original · \(sources.count) recordings", systemImage: "play.circle.fill")
+                    }.disabled(offline)
+                    Text("Each timestamp is relative to its original recording.")
+                        .font(.caption).foregroundStyle(Pal.muted)
+                } else if let first = sources.first {
+                    Button { play(first) } label: {
                         Label("Play original", systemImage: "play.circle.fill")
                     }.buttonStyle(.borderedProminent).disabled(offline)
-                    if item.sources.count > 1 {
-                        Text("\(item.sources.count) recordings. Times seek within each original file.")
-                            .font(.caption).foregroundStyle(Pal.muted)
-                    }
                 }
             }.padding(.vertical, 4)
             Picker("View", selection: $transcript) {
@@ -372,7 +377,9 @@ struct Detail: View {
         }
     }
     func lines(_ item: Conversation) -> some View {
-        Section {
+        let multiple = item.sources.count > 1
+        let highlight = playback.active ?? item.index(of: marker)
+        return Section {
             ForEach(item.parts.indices, id: \.self) { i in
                 let part = item.parts[i]
                 Button {
@@ -380,7 +387,7 @@ struct Detail: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(item.sources.count > 1 ? wall(part.local) + " · " + clock(part.start) : clock(part.start))
+                            Text(multiple ? wall(part.local) + " · " + clock(part.start) : clock(part.start))
                                 .monospacedDigit()
                             Text(part.who.isEmpty ? "Unidentified" : part.who.joined(separator: ", "))
                             if part.uncertain != 0 { Image(systemName: "questionmark.circle").accessibilityLabel("Uncertain") }
@@ -398,7 +405,7 @@ struct Detail: View {
                         }
                     }
                     .listRowBackground(
-                        (playback.active == i || item.index(of: marker) == i) ? Pal.tint : Pal.surface)
+                        highlight == i ? Pal.tint : Pal.surface)
                     .listRowSeparatorTint(Pal.line)
             }
         } footer: { Text("Touch a line to hear it. Hold a line to split the conversation there.") }
@@ -437,13 +444,16 @@ struct Detail: View {
     }
     func load() async {
         do {
-            (item, stamp) = try await model.library.load(Conversation.self, from: model.server, path: path)
+            (item, stamp) = try await model.library.load(
+                Conversation.self, from: model.server, path: path, cacheOnly: model.online == false)
             if let item { playback.track(item.parts) }
             notice = nil
         } catch is CancellationError {
             return
         } catch is SessionExpired {
             try? await model.signOut()
+        } catch let error as URLError where error.code == .notConnectedToInternet {
+            notice = "This conversation isn’t saved on this iPhone. Reconnect to open it."
         } catch {
             item = nil
             notice = model.explain(error)

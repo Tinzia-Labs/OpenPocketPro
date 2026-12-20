@@ -43,7 +43,11 @@ struct Conversation: Decodable {
             uncertain: Int
         let people: [String]?, translations: [String: String]?, source: String?, ordinal: Int?, epoch: Double?
         /// Confirmed names win over diarization labels. A voice suggestion is never a name.
-        var who: [String] { (people ?? []).isEmpty ? speakers : people ?? [] }
+        var who: [String] {
+            // An overlapping turn may contain both a confirmed name and an unknown speaker.
+            guard let people, !people.isEmpty, people.count >= speakers.count else { return speakers }
+            return people
+        }
     }
     func index(of marker: Marker?) -> Int? {
         guard let marker else { return nil }
@@ -155,6 +159,11 @@ struct Voice: Decodable, Identifiable {
 struct Processing: Decodable {
     struct Job: Decodable { let status: String }
     let recordings, conversations: [Job]
+    func failureCount(pending: Int) -> Int? {
+        let unfinished = recordings.filter { $0.status != "ready" }
+        guard unfinished.count == pending else { return nil }
+        return unfinished.filter { $0.status == "failed" }.count
+    }
 }
 struct Receipt: Decodable { let id: String }
 struct NewKey: Decodable { let key: String }
@@ -419,6 +428,7 @@ struct Server {
         let ticket = generation
         let session = server.token
         let cache = server.cache
+        guard !session.isEmpty else { throw SessionExpired() }
         if cacheOnly {
             // Already offline: read the encrypted copy without waiting on a network timeout.
             guard let (bytes, date) = try? cache.read(path) else { throw URLError(.notConnectedToInternet) }

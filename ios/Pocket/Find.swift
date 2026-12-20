@@ -23,15 +23,17 @@ struct Find: View {
         _participant = State(initialValue: participant)
     }
     var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var offline: Bool { model.cached != nil || model.online == false }
     var filterKey: [String] {
-        [query, participant, ranged ? ItemEditor.format.string(from: after) : "", ranged ? ItemEditor.format.string(from: before) : "", String(model.revision)]
+        [query, participant, ranged ? ItemEditor.format.string(from: after) : "",
+            ranged ? ItemEditor.format.string(from: before) : "", String(model.revision), String(offline)]
     }
     var body: some View {
         List {
             Section {
                 Toggle("Date range", isOn: $ranged)
                 if ranged {
-                    DatePicker("From", selection: $after, displayedComponents: .date)
+                    DatePicker("From", selection: $after, in: ...before, displayedComponents: .date)
                     DatePicker("To", selection: $before, in: after..., displayedComponents: .date)
                 }
                 Picker("Participant", selection: $participant) {
@@ -39,7 +41,7 @@ struct Find: View {
                     ForEach(model.people) { Text($0.name).tag($0.id) }
                 }
             }.row()
-            if model.cached != nil {
+            if offline {
                 Label("Search needs a connection. Offline copies are in Journal.", systemImage: "icloud.slash")
                     .foregroundStyle(Pal.warn).row()
             }
@@ -49,7 +51,7 @@ struct Find: View {
                     .foregroundStyle(Pal.muted).row()
             } else if loading && hits.isEmpty {
                 ProgressView().row()
-            } else if hits.isEmpty && error == nil {
+            } else if hits.isEmpty && error == nil && !offline {
                 ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
             }
             ForEach(hits.indices, id: \.self) { i in result(hits[i]) }
@@ -64,12 +66,11 @@ struct Find: View {
             }
             .task(id: filterKey) {
                 requestID = UUID()
-                guard !query.isEmpty else {
-                    hits = []
-                    more = false
-                    error = nil
-                    return
-                }
+                hits = []
+                more = false
+                error = nil
+                loading = !query.isEmpty && !offline
+                guard loading else { return }
                 do {
                     try await Task.sleep(for: .milliseconds(300))
                     await search(append: false)
@@ -130,7 +131,7 @@ struct Find: View {
             let matches = try await model.server.get(Matches.self, "/api/search", post: body)
             try Task.checkCancellation()
             guard requestID == ticket else { return }
-            offset += 40
+            offset += matches.results.count
             hits += matches.results
             more = matches.more
         } catch is CancellationError {

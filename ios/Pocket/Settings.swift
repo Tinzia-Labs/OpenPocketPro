@@ -343,11 +343,11 @@ struct Wizard: View {
             Section("Pocket sync") {
                 Toggle("Set up device sync", isOn: Binding(get: { !libraryOnly }, set: { libraryOnly = !$0 }))
                 if !libraryOnly {
-                Toggle("Create a new iPhone key", isOn: $generate)
-                if !generate { SecureField("Existing iPhone key", text: $key) }
-                Text(
-                    "If this is your first sign-in, create a dedicated iPhone key for sync. An upload key alone cannot open the library."
-                ).font(.caption)
+                    Toggle("Create a new iPhone key", isOn: $generate)
+                    if !generate { SecureField("Existing iPhone key", text: $key) }
+                    Text(
+                        "If this is your first sign-in, create a dedicated iPhone key for sync. An upload key alone cannot open the library."
+                    ).font(.caption)
                 } else {
                     Text("Browse the library without pairing a Pocket. Existing sync settings stay in place.").font(.caption)
                 }
@@ -358,7 +358,8 @@ struct Wizard: View {
                         defer { pending = false }
                         do {
                             try await model.connect(
-                                origin: origin, user: user, password: password, key: libraryOnly ? "" : key, generate: !libraryOnly && generate)
+                                origin: origin, user: user, password: password, key: libraryOnly ? "" : key,
+                                generate: !libraryOnly && generate, libraryOnly: libraryOnly)
                             user = ""
                             password = ""
                             key = ""

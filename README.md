@@ -100,7 +100,7 @@ origin. Keep all three services off the public internet.
 
 After setup, open the origin in Safari and use Share → Add to Home Screen.
 Sessions use persistent secure cookies. The PWA requires connectivity.
-iPhone Bluetooth needs a future native bridge.
+For Bluetooth sync and offline reading, use the [SwiftUI iPhone app](ios/README.md).
 
 On first visit, create the administrator account with the one-time
 `POCKET_SETUP_KEY`. The setup route becomes unavailable after account creation.

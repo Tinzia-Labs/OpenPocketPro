@@ -44,13 +44,16 @@ struct Today: View {
                 if !priorities.isEmpty {
                     Section("Priorities") { ForEach(priorities.prefix(5)) { TaskRow(item: $0) } }.row()
                 }
-                if let day, !day.reminders.isEmpty {
-                    Section("Commitments & follow-ups from today") {
-                        ForEach(day.reminders.indices, id: \.self) { i in FollowUpRow(action: day.reminders[i]) }
-                    }.row()
+                if let day {
+                    let rows = FollowUp.rows(for: day, organizer: model.organizer)
+                    if !rows.isEmpty {
+                        Section("Commitments & follow-ups from today") {
+                            ForEach(rows.indices, id: \.self) { i in FollowUpRow(action: rows[i]) }
+                        }.row()
+                    }
                 }
                 Section("Conversations") {
-                    if let day { ForEach(day.items.reversed()) { Row(entry: $0) } } else {
+                    if let day { ForEach(day.items) { Row(entry: $0) } } else {
                         Text("No conversations yet today.").foregroundStyle(Pal.muted).row()
                     }
                     Button("Open Journal") { model.tab = .journal }.row()
@@ -101,8 +104,14 @@ struct Today: View {
                     systemImage: "arrow.triangle.2.circlepath")
                 if let progress = queue.progress { ProgressView(value: progress) }
                 if let warning = queue.warning { Text(warning).foregroundStyle(Pal.warn) }
-                Text(page.processing == 0 ? "All recordings processed" : "\(page.processing) recordings processing or failed")
-                    .foregroundStyle(Pal.muted)
+                if page.processing == 0 {
+                    Text("All recordings processed").foregroundStyle(Pal.muted)
+                } else if let failed = model.failedRecordings {
+                    Text("\(page.processing - failed) processing · \(failed) failed")
+                        .foregroundStyle(failed > 0 ? Pal.warn : Pal.muted)
+                } else {
+                    Text("\(page.processing) recordings processing or failed").foregroundStyle(Pal.muted)
+                }
                 if let last = queue.ledger.last { Text("Last upload " + last.formatted()).foregroundStyle(Pal.muted) }
             }.font(.subheadline)
         }
@@ -113,17 +122,15 @@ struct Today: View {
 }
 
 struct FollowUpRow: View {
-    let action: Day.Action
+    let action: FollowUp
     var body: some View {
-        if let id = action.id {
-            NavigationLink { Detail(id: id) } label: { content }
+        if let id = action.conversation {
+            NavigationLink { Detail(id: id, marker: action.marker) } label: { content }
         } else { content }
     }
     var content: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(([action.kind.replacingOccurrences(of: "_", with: " ").capitalized]
-                + [action.owner, action.due.map { "Reported due " + $0 }].compactMap { $0 }.filter { !$0.isEmpty })
-                .joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Pal.muted)
+            Text(action.labels.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Pal.muted)
             Text(action.text).foregroundStyle(Pal.ink)
         }
     }

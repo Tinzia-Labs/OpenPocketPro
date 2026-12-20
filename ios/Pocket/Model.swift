@@ -46,6 +46,7 @@ enum Tab: Int, CaseIterable, Identifiable {
     @Published var searching = false
     @Published var organizer: Organizer?
     @Published var board: Board?
+    @Published private(set) var failedRecordings: Int?
     @Published var account: Account?
     @Published var info: SystemInfo?
     /// Preference the owner asked for on the server. Shown separately from what this phone applies.
@@ -122,6 +123,7 @@ enum Tab: Int, CaseIterable, Identifiable {
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
+                let wasOnline = self.online
                 self.online = path.status == .satisfied
                 if self.online == true {
                     self.revision += 1
@@ -130,6 +132,10 @@ enum Tab: Int, CaseIterable, Identifiable {
                     await self.heartbeat()
                 } else {
                     self.available = false
+                    if wasOnline != false && self.isSignedIn {
+                        self.revision += 1
+                        await self.refresh()
+                    }
                 }
             }
         }
@@ -197,7 +203,7 @@ enum Tab: Int, CaseIterable, Identifiable {
         if error is DecodingError { return "Unexpected server response. Check the OpenPocketPro version." }
         return "Could not complete the request. Check your connection and retry."
     }
-    func connect(origin: String, user: String, password: String, key: String, generate: Bool) async throws {
+    func connect(origin: String, user: String, password: String, key: String, generate: Bool, libraryOnly: Bool) async throws {
         guard !busy else { throw Problem("Wait for sync to finish.") }
         let target = try Server(origin)
         guard target.scope == server.scope || queue.ledger.pending.isEmpty else {
@@ -227,19 +233,18 @@ enum Tab: Int, CaseIterable, Identifiable {
                 throw error
             }
         }
+        if libraryOnly && target.token.isEmpty { throw Problem("Enter your username and password.") }
         if target.token.isEmpty && target.upload.isEmpty {
             throw Problem("Sign in or enter a dedicated upload key.")
         }
         if !target.token.isEmpty { _ = try await target.get([Person].self, "/api/people") }
-        if !target.upload.isEmpty {
+        if !libraryOnly && value.isEmpty && !target.upload.isEmpty {
             _ = try await target.get(OK.self, "/api/gateway/status", post: ["status": "idle"], gateway: true)
         }
         try queue.configure(target)
         UserDefaults.standard.set(target.url.absoluteString, forKey: "server")
         if selectedScope != target.scope || !user.isEmpty {
-            page = nil
-            people = []
-            cached = nil
+            resetLibraryViews()
             processing = .untested
             remaining = nil
         }
@@ -250,13 +255,26 @@ enum Tab: Int, CaseIterable, Identifiable {
         libraryError = nil
         available = true
         revision += 1
-        await heartbeat()
+        if !libraryOnly { await heartbeat() }
         await refresh()
+    }
+    private func resetLibraryViews() {
+        searching = false
+        page = nil
+        cached = nil
+        people = []
+        organizer = nil
+        board = nil
+        failedRecordings = nil
+        account = nil
+        info = nil
+        message = nil
+        requested = nil
     }
     func clearOffline() throws {
         defer { libraryID = library.generation }
-        page = nil
-        cached = nil
+        resetLibraryViews()
+        refreshAgain = false
         libraryError = "Offline copies cleared. Pull down to refresh."
         try library.clear(server)
     }
@@ -265,11 +283,6 @@ enum Tab: Int, CaseIterable, Identifiable {
         let request = try? current.request("/api/logout", body: [:])
         try Vault.set("session-" + current.scope, "")
         isSignedIn = false
-        people = []
-        organizer = nil
-        board = nil
-        account = nil
-        info = nil
         revision += 1
         try clearOffline()
         if let request { _ = try? await Server.network.data(for: request) }
@@ -291,7 +304,8 @@ enum Tab: Int, CaseIterable, Identifiable {
         let target = server
         let ticket = library.generation
         do {
-            let (p, stamp) = try await library.load(Page.self, from: target, path: "/api/timeline")
+            let (p, stamp) = try await library.load(
+                Page.self, from: target, path: "/api/timeline", cacheOnly: online == false)
             guard ticket == library.generation, isSignedIn else { return }
             let recovered = stamp == nil && (cached != nil || libraryError != nil)
             page = p
@@ -300,11 +314,21 @@ enum Tab: Int, CaseIterable, Identifiable {
             libraryError = nil
             if recovered { revision += 1 }
             let offline = stamp != nil
+            failedRecordings = p.failed
             func fresh() -> Bool { ticket == library.generation && isSignedIn }
             if let (names, _) = try? await library.load([Person].self, from: target, path: "/api/people", cacheOnly: offline),
                 fresh() { people = names }
+            guard fresh() else { return }
             if let (tasks, _) = try? await library.load(Organizer.self, from: target, path: "/api/organizer", cacheOnly: offline),
                 fresh() { organizer = tasks }
+            guard fresh() else { return }
+            // The timeline includes failures in its processing count. Consult the jobs
+            // endpoint only for nonzero counts, and only combine matching snapshots.
+            if !offline, p.processing > 0, p.failed == nil,
+                let report = try? await target.get(Processing.self, "/api/processing"), fresh() {
+                failedRecordings = report.failureCount(pending: p.processing)
+            }
+            guard fresh() else { return }
             if !offline,
                 let (pref, _) = try? await library.load(Prefs.self, from: target, path: "/api/preferences"),
                 fresh(), pref.appearance != appearanceRaw, Appearance(rawValue: pref.appearance) != nil {
@@ -514,6 +538,10 @@ enum Tab: Int, CaseIterable, Identifiable {
 extension Model {
     /// Writes the whole entry, then re-reads the organizer. Never patch local state from a guess.
     @discardableResult func save(_ item: Item) async -> Bool {
+        guard isSignedIn, cached == nil, online != false else {
+            message = "Reconnect to save changes."
+            return false
+        }
         do {
             _ = try await server.get(Saved.self, "/api/entries", post: item.body)
             await refresh()

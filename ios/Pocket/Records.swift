@@ -61,6 +61,39 @@ struct Organizer: Decodable {
     var tasks: [Item] { items.filter { $0.kind == "task" } }
     var memories: [Item] { items.filter { $0.kind == "memory" } }
 }
+/// A read-only view of the server's tasks. A task can cite several lines or several days.
+struct FollowUp {
+    let conversation: String?
+    let marker: Marker?
+    let text: String
+    let labels: [String]
+
+    static func rows(for day: Day, organizer: Organizer?) -> [FollowUp] {
+        guard let organizer else {
+            // Older offline copies may have a timeline but no organizer.
+            return day.reminders.map { action in
+                FollowUp(conversation: action.id, marker: nil, text: action.text,
+                    labels: [action.kind == "commitments" ? "Commitment" : "Action", action.owner,
+                             action.due.map { "Reported due " + $0 }].compactMap { $0 }.filter { !$0.isEmpty })
+            }
+        }
+        let conversations = Set(day.items.map(\.id))
+        return organizer.tasks.compactMap { task in
+            guard ["accepted", "suggested", "waiting"].contains(task.state),
+                let source = task.sources.first(where: {
+                    $0.live && conversations.contains($0.conversation ?? "")
+                })
+            else { return nil }
+            let reported = source.stated_due.flatMap { $0.isEmpty ? nil : "Reported due " + $0 }
+            let labels = [task.state == "accepted" ? "Open" : task.state.capitalized,
+                          task.priority == "high" ? "High priority" : nil, task.owner,
+                          task.due.map { "Due " + $0 } ?? reported]
+            return FollowUp(conversation: source.conversation, marker: source.marker, text: task.text,
+                labels: labels.compactMap { $0 }.filter { !$0.isEmpty })
+        }
+    }
+}
+
 struct Saved: Decodable { let id: String }
 struct Prefs: Decodable { let appearance: String }
 struct GatewayAck: Decodable { let preference: String? }

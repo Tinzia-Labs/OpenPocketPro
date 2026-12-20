@@ -180,3 +180,44 @@ precondition(loose.text.isEmpty && loose.id == nil)
 let anyHit = try JSONDecoder().decode(Matches.Hit.self, from: Data(#"{"kind":"summary","target":"c","day":"d","title":"t","snippet":"s","recording":"r","start":1}"#.utf8))
 precondition(anyHit.marker == Marker("r", 1))
 print("PASS · cited summaries, evidence labels, nullable task fields, full-entry bodies, highlight ranges")
+
+// Today must follow review decisions even when the original summary is unchanged.
+let today = try JSONDecoder().decode(Day.self, from: Data("""
+    {"date":"2026-03-28","pending":0,"items":[
+      {"id":"c","start":"2026-03-28T09:00:00","title":"Plan","status":"ready","summary":"Plan","people":[]}],
+     "actions":[{"kind":"commitments","text":"Original wording","id":"c"},
+                {"kind":"decisions","text":"A decision","id":"c"}]}
+    """.utf8))
+let organizer = try JSONDecoder().decode(Organizer.self, from: Data("""
+    {"items":[
+      {"id":"active","kind":"task","state":"waiting","text":"Revised wording","priority":"high","due":"2026-03-30",
+       "sources":[{"conversation":"old","recording":"a","start":0,"active":0},
+                  {"conversation":"c","recording":"b","start":12,"active":1,"stated_due":"Friday"},
+                  {"conversation":"c","recording":"b","start":23,"active":1}]},
+      {"id":"done","kind":"task","state":"completed","text":"Done","sources":[{"conversation":"c","active":1}]},
+      {"id":"hidden","kind":"task","state":"dismissed","text":"Hidden","sources":[{"conversation":"c","active":1}]},
+      {"id":"elsewhere","kind":"task","state":"accepted","text":"Other day","sources":[{"conversation":"d","active":1}]},
+      {"id":"archived","kind":"task","state":"accepted","text":"Old","sources":[{"conversation":"c","active":0}]},
+      {"id":"suggestion","kind":"task","state":"suggested","text":"Another task",
+       "sources":[{"conversation":"c","active":1,"stated_due":"next week"}]}],
+     "reviews":[],"relationships":{}}
+    """.utf8))
+let followups = FollowUp.rows(for: today, organizer: organizer)
+precondition(followups.map(\.text) == ["Revised wording", "Another task"])
+precondition(followups.first?.marker == Marker("b", 12))
+precondition(followups.first?.labels == ["Waiting", "High priority", "Due 2026-03-30"])
+precondition(followups.last?.labels == ["Suggested", "Reported due next week"])
+precondition(FollowUp.rows(for: today, organizer: nil).map(\.text) == ["Original wording"])
+print("PASS · reviewed follow-ups, source jumps, confirmed and reported deadlines, timeline fallback")
+let overlap = try JSONDecoder().decode(Conversation.Part.self, from: Data("""
+    {"recording":"a","file":"a","start":0,"local":"x","text":"Hello","uncertain":1,
+     "people":["Mike"],"speakers":["Mike","Speaker 2"]}
+    """.utf8))
+precondition(overlap.who == ["Mike", "Speaker 2"])
+print("PASS · overlapping named and unidentified speakers")
+let status = try JSONDecoder().decode(Processing.self, from: Data("""
+    {"recordings":[{"status":"ready"},{"status":"transcribing"},{"status":"failed"}],
+     "conversations":[{"status":"failed"}]}
+    """.utf8))
+precondition(status.failureCount(pending: 2) == 1 && status.failureCount(pending: 1) == nil)
+print("PASS · recording failures exclude summary jobs and mismatched snapshots")

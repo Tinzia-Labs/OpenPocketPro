@@ -4,7 +4,7 @@ Experimental SwiftUI client for iOS 17+. Hardware acceptance is pending. Leave t
 
 ## Sections
 
-The app follows the web library's five sections ([DESIGN_SYSTEM.md](../docs/DESIGN_SYSTEM.md)). Search and a compact Pocket battery indicator appear on every signed-in page.
+The app follows the web library's five sections ([DESIGN_SYSTEM.md](../docs/DESIGN_SYSTEM.md)). Use the magnifying glass on a tab to search. Tap the battery indicator to open Pocket directly. Find People under Memory, with suggested matches and unidentified speakers under Review.
 
 | Tab | Contents |
 | --- | --- |
@@ -21,7 +21,7 @@ Search uses `POST /api/search` with participant ID and inclusive dates. The app 
 1. Install full [Xcode](https://apps.apple.com/us/app/xcode/id497799835) with iOS support. Open it and complete initial setup. No simulator runtime is required for a physical build. In Xcode Settings, sign in to Apple Accounts. Select your free Personal Team under Signing & Capabilities in the OpenPocketPro target. Use a unique bundle identifier if necessary and keep it stable across reinstalls.
 2. Connect the unlocked iPhone using a data cable, approve Trust and enable Developer Mode under Privacy & Security when prompted. Confirm the restart. Open OpenPocketPro.xcodeproj, choose the actual iPhone as the run destination and run. Personal Team profiles expire after seven days. Rebuild in place to keep the queue. [Apple account limits](https://developer.apple.com/help/account/basics/about-your-developer-account).
 3. Deploy the matching lab service on Tuna with its existing persistent database, keys and inference endpoints. Title edits and text searches use the shared metadata and full-text search APIs. The mobile extension adds paged voice review, participant history and duration handling for missing timestamps. The old server can still serve the basic timeline but ignores new filters. Confirm that the selected server uses the matching release before relying on results. CT143 continues to run inference.
-4. Sign in to the HTTPS origin in setup and choose “Create a new iPhone key” once. An existing dedicated phone key works too. The session cookie, gateway credential, cache encryption key and accessory key use device-only Keychain entries. The server password is used for sign-in only. Signing out of the library leaves the separate gateway credential in place. To retire the gateway, finish queued files, forget the key and revoke it in the server Account page.
+4. Sign in to the HTTPS origin and choose **Open library** to start without a recorder. To pair or sync a Pocket, turn on **Set up device sync** and choose **Create a new iPhone key** once. An existing dedicated phone key works too. The session cookie, gateway credential, cache encryption key and accessory key use device-only Keychain entries. The server password is used for sign-in only. Signing out of the library leaves the separate gateway credential in place. To retire the gateway, finish queued files, forget the key and revoke it in the server Account page.
 5. Use the existing device.session_key from ~/.pocket-libre/config.toml on the Mac. Enter it directly into the secure field on the phone, never in chat, a terminal command, a URL or a diagnostic. Wait for the Mac to disconnect, select your specific PKT01 and test Bluetooth only first. Reopening setup retains downloaded files.
 
 ## Transfer behavior
@@ -34,7 +34,9 @@ Automatic tries Wi-Fi for known firmware 1.7/1.8 with battery above 10% in the f
 
 Background sync uses service-filtered CoreBluetooth scans, restoration and file-backed background URLSession uploads. iOS may suspend the process, coalesce discoveries or cancel work after a force-quit. Timers only run when scheduled. Reopen after a force-quit or restart and unlock before retrying. See [Bluetooth background processing](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html) and [background sessions](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background(withidentifier:)).
 
-The timeline, organizer (tasks and memories), people and the last 39 opened conversations share an encrypted cache. Offline access is read-only and refreshes when the connection returns. Search, edits, voice review, fresh audio and reprocessing require the server. Playback downloads the original to protected temporary storage and removes it on leaving the view or next launch. Regenerating a transcript reprocesses each source recording and can change conversation boundaries. The server anchors title overrides to the first source segment.
+Today lists conversations in capture order in the server’s time zone. Follow-ups use the current task state from the organizer. Completed and dismissed tasks leave this list. Tap a follow-up to open its supporting transcript line. For conversations with multiple source files, use **Play original** to choose a file or tap a transcript line to play from its timestamp.
+
+The timeline, organizer (tasks and memories), people and the last 39 opened conversations share an encrypted cache. **Available offline** in Journal opens recent conversations even if they are older than the cached timeline. Offline access is read-only and refreshes when the connection returns. Search, edits, voice review, fresh audio and reprocessing require the server. Playback downloads the original to protected temporary storage and removes it on leaving the view or next launch. Regenerating a transcript reprocesses each source recording and can change conversation boundaries. The server anchors title overrides to the first source segment.
 
 ## Local checks
 

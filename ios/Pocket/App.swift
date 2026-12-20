@@ -67,7 +67,7 @@ struct Chrome: ViewModifier {
     func body(content: Content) -> some View {
         content.toolbar {
             ToolbarItem(placement: .leading) {
-                Button { model.tab = .settings } label: {
+                NavigationLink { Dashboard() } label: {
                     Label(radio.battery.map { "\($0)%" } ?? "—", systemImage: symbol).font(.caption.monospacedDigit())
                         .foregroundStyle(radio.connected ? Pal.accent : Pal.muted)
                 }.accessibilityLabel(

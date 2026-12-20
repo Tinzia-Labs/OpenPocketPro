@@ -45,12 +45,23 @@ struct Dashboard: View {
             }.row()
             Section("Synchronization") {
                 if let name = radio.joinName {
-                    Text("Join \(name) in Wi-Fi Settings and return. Use the first eight characters of the Pocket key.")
-                        .foregroundStyle(Pal.warn)
+                    Text("Join Pocket’s hidden network").font(.headline)
+                    Text(name).font(.body.monospaced()).textSelection(.enabled)
+                    Text("In Settings → Wi-Fi → Other…, enter the name above. Choose WPA2 and use the first eight characters of the Pocket session key. Return here after joining. This network has no internet.")
+                        .font(.callout)
+                } else if radio.transport == "Wi-Fi", let progress = radio.progress, progress > 0 {
+                    Text("Downloading over Wi-Fi…")
+                } else {
+                    Text(model.status)
                 }
-                Text(model.status)
                 if let msg = model.message ?? queue.warning { Text(msg).foregroundStyle(Pal.warn) }
-                if let d = radio.progress { ProgressView("Downloading", value: d) }
+                if let d = radio.progress, radio.joinName == nil {
+                    ProgressView(value: d) {
+                        Text("Downloading")
+                    } currentValueLabel: {
+                        Text(d, format: .percent.precision(.fractionLength(0)))
+                    }
+                }
                 if let u = queue.progress { ProgressView("Uploading", value: u) }
                 LabeledContent("To download", value: model.remaining.map(String.init) ?? "Unknown")
                 LabeledContent("To upload", value: String(queue.ledger.pending.count))
@@ -76,7 +87,7 @@ struct Dashboard: View {
             Section {
                 if let g = model.gateway {
                     LabeledContent("Last heartbeat", value: ago(g.updated))
-                    LabeledContent("Last upload", value: ago(g.last_sync))
+                    LabeledContent("Last sync", value: ago(g.last_sync))
                     LabeledContent("Battery", value: g.battery.map { "\(Int($0))%" } ?? "Unreported")
                     LabeledContent("Storage", value: megabytes(g.used_mb, g.total_mb))
                     LabeledContent("Transfer method requested", value: Self.name(g.preference))
@@ -141,7 +152,7 @@ struct Preferences: View {
                 ForEach(Method.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             Text(
-                "Automatic tries Wi-Fi first, then reconnects over Bluetooth. You may need to join the Pocket network manually. Bluetooth only keeps your normal network."
+                "With Automatic, Sync Now may ask you to join Pocket’s hidden Wi-Fi network. If you skip it, the app retries over Bluetooth. Background checks use Bluetooth. Choose Bluetooth only to stay on your normal network."
             ).font(.caption).foregroundStyle(Pal.muted)
             Toggle("Use cellular for uploads", isOn: $model.cellular)
             Toggle("Background sync", isOn: $model.background)

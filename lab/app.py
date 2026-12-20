@@ -1,6 +1,6 @@
 """Single-process private Pocket library and durable inference worker."""
 import asyncio
-from . import daily, studio
+from . import daily, studio, organizer, search
 import collections
 import hashlib
 import hmac
@@ -645,6 +645,8 @@ async def lifespan(app):
             speaker_id TEXT NOT NULL, embedding_json TEXT NOT NULL, created REAL NOT NULL,
             UNIQUE(diarization_run_id,speaker_id))""")
         daily.migrate(db)
+        organizer.migrate(db)
+        search.migrate(db)
         # Upgrade the original single upload token in-place. Store only a hash;
         # this does not touch recordings, transcripts, summaries, or job state.
         if not db.execute("SELECT 1 FROM upload_keys LIMIT 1").fetchone():
@@ -812,7 +814,20 @@ async def gateway_status(request: Request):
         db.execute("""UPDATE gateway_reports SET battery=?,pending=?,device_seen=?,transport=?
             WHERE upload_key_id=?""",(data.get("battery"),data.get("pending"),data.get("device_seen"),
             data.get("transport"),key["id"]))
-    return {"ok": True}
+        firmware = data.get("firmware")
+        used, total = data.get("used_mb"),data.get("total_mb")
+        if not isinstance(firmware,str) or len(firmware)>60:
+            firmware = None
+        if type(used)!=int or type(total)!=int or not 0<=used<=total<10**8 or not total:
+            used = total = None
+        applied = data.get("preference")
+        db.execute("""INSERT INTO device_info(key_id,firmware,used_mb,total_mb,applied) VALUES(?,?,?,?,?)
+            ON CONFLICT(key_id) DO UPDATE SET firmware=coalesce(excluded.firmware,firmware),
+            used_mb=coalesce(excluded.used_mb,used_mb),total_mb=coalesce(excluded.total_mb,total_mb),
+            applied=excluded.applied""",(key["id"],firmware,used,total,
+            applied if applied in ("auto","bluetooth") else None))
+        preference = db.execute("SELECT preference FROM device_info WHERE key_id=?",(key["id"],)).fetchone()[0]
+    return {"ok": True,"preference":preference}
 
 
 @app.post("/api/account/password", dependencies=[Depends(owner)])
@@ -1193,6 +1208,8 @@ def delete_person(person_id: str):
         db.execute("UPDATE speaker_assignments SET person_id=NULL,sample_id=NULL,updated=? WHERE person_id=?",
                    (time.time(), person_id))
         db.execute("DELETE FROM person_samples WHERE person_id=?", (person_id,))
+        db.execute("UPDATE entries SET person=NULL WHERE person=?", (person_id,))
+        db.execute("DELETE FROM relationships WHERE person=?", (person_id,))
         db.execute("DELETE FROM people WHERE id=?", (person_id,))
     return {"ok": True}
 
@@ -1218,6 +1235,10 @@ async def merge_people(person_id: str, request: Request):
                 db.execute("UPDATE person_samples SET person_id=? WHERE id=?", (target_id, sample["id"]))
         db.execute("UPDATE speaker_assignments SET person_id=?,updated=? WHERE person_id=?",
                    (target_id, time.time(), person_id))
+        db.execute("UPDATE entries SET person=? WHERE person=?", (target_id,person_id))
+        db.execute("INSERT OR IGNORE INTO relationships SELECT ?,label FROM relationships WHERE person=?",
+                   (target_id,person_id))
+        db.execute("DELETE FROM relationships WHERE person=?", (person_id,))
         db.execute("DELETE FROM people WHERE id=?", (person_id,))
     return {"ok": True}
 
@@ -1251,4 +1272,6 @@ def retry(key: str, full: bool = False, mode: str = "automatic", transcript_only
 
 daily.register(app, database, owner)
 studio.register(app, database, owner)
+organizer.register(app, database, owner, speaker_groups)
+search.register(app, database, owner)
 app.mount("/", StaticFiles(directory=STATIC, html=True))

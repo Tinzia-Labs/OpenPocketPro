@@ -62,6 +62,8 @@ def check():
     base = "/api/recordings"
     with TestClient(app, base_url="https://testserver") as c:
         assert c.get("/api/timeline").status_code == 401
+        assert c.get("/api/organizer").status_code==401
+        assert c.post("/api/search",json={"q":"test"}).status_code==401
         assert c.get("/api/processing").status_code == 401
         assert c.get(base).status_code == 401
         assert c.post(base, content=audio).status_code == 401
@@ -135,6 +137,29 @@ def check():
         with_headers = {"X-Pocket":"1"}
         assert c.post(translate_url,params=params).status_code == 403
         assert c.post(translate_url,params=params,headers=with_headers).status_code == 400
+        def search_for(q, **opts):
+            response = c.post("/api/search",json=dict(q=q,**opts),headers=with_headers)
+            assert response.is_success
+            return response.json()["results"]
+        assert c.post("/api/search",json={"q":"zebra"}).status_code==403
+        hits = search_for('"the zebra"',participant=mike["id"])
+        assert hits and hits[0]["start"]==0 and chr(1) in hits[0]["snippet"]
+        assert not search_for('"zebra the"') and not search_for("zebra",after="2030-01-01")
+        assert not search_for("zebra",participant="bogus")
+        assert search_for("Mike")[0]["kind"]=="person"
+        assert c.post("/api/people/"+mike["id"]+"/relationship",json={"label":"Friend"},headers=with_headers).is_success
+        assert search_for("Friend")[0]["target"]==mike["id"]
+        for kind in ("task","memory"):
+            item = dict(kind=kind,text="Apple Pie",state="suggested",category="work")
+            item["id"] = c.post("/api/entries",json=item,headers=with_headers).json()["id"]
+            assert bool(search_for("apple"))==(kind=="task")
+            item.update(state="accepted",text="Carrot Cake")
+            assert c.post("/api/entries",json=item,headers=with_headers).is_success
+            assert search_for('"carrot cake"')[0]["kind"]==kind
+            item.update(state="dismissed")
+            assert c.post("/api/entries",json=item,headers=with_headers).is_success
+            assert not search_for("carrot")
+        assert len(c.get("/api/organizer").json()["items"])>=2
         assert mike["name"] == "Mike" and mike["sample_count"] == 1
         with database() as db:
             db.execute("""INSERT INTO speaker_assignments
@@ -184,6 +209,9 @@ def check():
         a,b=days()[1]["items"]
         chapter="/api/conversations/"+a["id"]
         assert len(c.get(chapter).json()["parts"])==2
+        assert c.post(chapter+"/metadata",json={"marked":True,"title":"Ice skating"},headers=with_headers).is_success
+        assert search_for("skating")[0]["kind"]=="conversation"
+        assert len(c.get("/api/timeline?marked=true").json()["days"])==1
         assert c.post(chapter+"/edit?action=split&index=1",headers={"X-Pocket":"1"}).is_success
         a,b,_=days()[1]["items"]
         assert c.post("/api/conversations/"+b["id"]+"/edit?action=merge&previous="+a["id"],
@@ -195,6 +223,7 @@ def check():
                 break
             time.sleep(.1)
         assert all(day["overview"]=="Review requested." for day in days())
+        assert {"summary","digest"} <= {r["kind"] for r in search_for("requested")}
         assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
         assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success

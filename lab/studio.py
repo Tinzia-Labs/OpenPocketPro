@@ -159,6 +159,9 @@ def register(app, database, owner):
                 translated = json.loads(content)["translation"]
                 if not isinstance(translated, str) or not translated.strip():
                     raise ValueError
+                with database() as db:
+                    db.execute("INSERT OR REPLACE INTO translations VALUES(?,?,?,?,?)",
+                               (source,ordinal,language,translated.strip(),model))
                 return {"translation": translated.strip(), "model": model}
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             raise HTTPException(502, "Local translation failed. The original is unchanged.") from None

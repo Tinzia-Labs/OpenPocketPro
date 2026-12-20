@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from . import organizer
 from fastapi import Depends, HTTPException
 
 ZONE = ZoneInfo(os.getenv("POCKET_TIMEZONE", "America/Chicago"))
@@ -100,7 +101,7 @@ def local_parts(db):
                 edits[closest] = split
         for i,(start,end,body,ids,uncertain) in enumerate(segments):
             moment = datetime.fromtimestamp(base.timestamp()+start, ZONE)
-            yield dict(recording=key, file=rec["name"], start=start, end=end, text=body,
+            yield dict(source=source,ordinal=i,recording=key, file=rec["name"], start=start, end=end, text=body,
                        local=moment.isoformat(), epoch=moment.timestamp(), uncertain=uncertain,
                        edit=edits.get(i), speakers=[names.get(s, f"Speaker {int(s.split('_')[-1])+1}")
                        for s in json.loads(ids)], people=sorted({names[s] for s in json.loads(ids) if s in names}),
@@ -155,6 +156,11 @@ def load(db, cid):
         raise HTTPException(404, "Conversation changed. Return to the timeline.")
     data = dict(row)
     data["parts"] = json.loads(data["parts"])
+    title, data["marked"] = organizer.metadata(db,data["parts"][0])
+    data["title"] = title or data["title"]
+    for part in data["parts"]:
+        part["translations"] = dict(db.execute("SELECT language,translation FROM translations WHERE source=? AND ordinal=?",
+                                                (part.get("source"),part.get("ordinal"))))
     data["summary"] = json.loads(data["summary"] or "{}")
     return data
 
@@ -300,7 +306,7 @@ def register(app, database, owner):
     protected = [Depends(owner)]
 
     @app.get("/api/timeline", dependencies=protected)
-    def timeline(q: str="", offset: int=0):
+    def timeline(q: str="", offset: int=0, date: str="", marked: bool=False):
         with database() as db:
             rebuild(db)
             days = {}
@@ -308,15 +314,17 @@ def register(app, database, owner):
             for row in db.execute("""SELECT * FROM conversations WHERE active=1
                     ORDER BY day DESC, julianday(start),id"""):
                 parts = json.loads(row["parts"])
+                custom, saved = organizer.metadata(db,parts[0])
+                title = custom or row["title"]
                 summary = json.loads(row["summary"] or "{}")
                 names = sorted({name for part in parts for name in part["people"]})
-                content = " ".join([row["title"],json.dumps(summary,ensure_ascii=False),*names,
+                content = " ".join([title,json.dumps(summary,ensure_ascii=False),*names,
                                     *(p["file"]+" "+p["text"] for p in parts)])
                 day = days.setdefault(row["day"],dict(date=row["day"],items=[],digest=[],actions=[],pending=0))
                 previous = day.get("last")
                 day["last"] = row["id"]
                 if row["status"]=="ready":
-                    day["digest"].append(dict(id=row["id"],title=row["title"],text=summary["summary"]))
+                    day["digest"].append(dict(id=row["id"],title=title,text=summary["summary"]))
                     for field,prop in (("decisions","decision"),("commitments","commitment"),("action_items","action")):
                         for item in summary.get(field) or []:
                             if isinstance(item,dict) and item.get(prop):
@@ -324,8 +332,9 @@ def register(app, database, owner):
                                                            owner=item.get("owner"),due=item.get("due")))
                 else:
                     day["pending"] += 1
-                if query in content.casefold():
-                    day["items"].append(dict(id=row["id"],start=row["start"],title=row["title"],
+                if query in content.casefold() and (not date or date==row["day"]) and (not marked or saved):
+                    day["items"].append(dict(id=row["id"],start=row["start"],title=title,marked=saved,
+                        duration=max(0,parts[-1]["epoch"]-parts[0]["epoch"]+(parts[-1]["end"] or parts[-1]["start"])-parts[-1]["start"]),
                         people=names,status=row["status"],previous=previous,summary=summary.get("summary",""),
                         files=len({p["recording"] for p in parts})))
             for digest in db.execute("""SELECT day,overview FROM digests
@@ -387,9 +396,9 @@ def register(app, database, owner):
                 models=choices(db),recordings=[dict(r) for r in rows],
                 conversations=[dict(r) for r in db.execute("""SELECT id,title,status,error,model FROM
                     conversations WHERE active=1 AND status!='ready' ORDER BY start DESC""")],
-                gateways=[dict(r) for r in db.execute("""SELECT k.name,g.updated,g.last_sync,g.battery,
+                gateways=[dict(r) for r in db.execute("""SELECT k.id,k.name,d.firmware,d.used_mb,d.total_mb,d.preference,d.applied,g.updated,g.last_sync,g.battery,
                     g.pending,g.transport,g.device_seen,g.failures,g.last_error,g.status
-                    FROM upload_keys k LEFT JOIN gateway_reports g ON g.upload_key_id=k.id
+                    FROM upload_keys k LEFT JOIN device_info d ON d.key_id=k.id LEFT JOIN gateway_reports g ON g.upload_key_id=k.id
                     WHERE k.revoked IS NULL ORDER BY g.updated DESC""")])
 
     @app.post("/api/processing/models", dependencies=protected)

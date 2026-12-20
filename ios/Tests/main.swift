@@ -282,3 +282,13 @@ func checkOutboxRecovery() throws {
 }
 try checkOutboxRecovery()
 print("PASS · disk queue recovery, repeated launches, local corruption, receipt mismatch and deletion order")
+
+// A direct Wi-Fi/cellular handoff can keep NWPath.status satisfied throughout.
+precondition(UploadRoute.other.retryNow(after: .cellular, allowCellular: false))
+precondition(UploadRoute.cellular.retryNow(after: .other, allowCellular: true))
+precondition(!UploadRoute.cellular.retryNow(after: .other, allowCellular: false))
+precondition(UploadRoute.other.retryNow(after: .offline, allowCellular: false))
+precondition(!UploadRoute.offline.retryNow(after: .other, allowCellular: true))
+precondition(!UploadRoute.other.retryNow(after: .other, allowCellular: true))
+precondition(!UploadRoute.other.retryNow(after: nil, allowCellular: true))
+print("PASS · immediate retry on a newly permitted network path, backoff on repeated path updates")

@@ -75,6 +75,7 @@ enum Tab: Int, CaseIterable, Identifiable {
     private var inBackground = false
     private var started = false
     private var lastPass = Date.distantPast
+    private var uploadRoute: UploadRoute?
     private var refreshing = false
     private var refreshAgain = false
     private var selectedScope: String { server.scope }
@@ -136,10 +137,14 @@ enum Tab: Int, CaseIterable, Identifiable {
             Task { @MainActor in
                 guard let self else { return }
                 let wasOnline = self.online
-                self.online = path.status == .satisfied
+                let route: UploadRoute = path.status != .satisfied ? .offline
+                    : path.usesInterfaceType(.cellular) ? .cellular : .other
+                let retry = route.retryNow(after: self.uploadRoute, allowCellular: self.cellular)
+                self.uploadRoute = route
+                self.online = route != .offline
                 if self.online == true {
                     self.revision += 1
-                    await self.queue.drain(force: wasOnline == false)
+                    await self.queue.drain(force: retry)
                     if self.active { await self.refresh() }
                     await self.heartbeat()
                 } else {
@@ -155,7 +160,8 @@ enum Tab: Int, CaseIterable, Identifiable {
         Task {
             while !Task.isCancelled {
                 if canAutoSync && !radio.listening && -lastPass.timeIntervalSinceNow > 90 {
-                    await sync(automatic: true)
+                    // Keep the heartbeat loop free while a large file downloads.
+                    automaticPass()
                 }
                 if active || background {
                     await queue.drain()
@@ -454,6 +460,7 @@ enum Tab: Int, CaseIterable, Identifiable {
                     if !todo.isEmpty && server.upload.isEmpty {
                         throw Problem("Add an iPhone upload key in Settings.")
                     }
+                    if automatic && !todo.isEmpty { Task { await heartbeat() } }
                     for clip in todo {
                         if !active && !background {
                             throw Problem("Sync paused. Return to Pocket and retry.")

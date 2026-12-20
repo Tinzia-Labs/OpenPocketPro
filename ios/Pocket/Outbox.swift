@@ -1,5 +1,14 @@
 import Foundation
 
+enum UploadRoute {
+    case offline, cellular, other
+
+    func retryNow(after previous: UploadRoute?, allowCellular: Bool) -> Bool {
+        guard let previous, self != previous, self != .offline else { return false }
+        return self != .cellular || allowCellular
+    }
+}
+
 /// One writer on the main actor. Only verification of committed files runs off-actor.
 /// The intent precedes the atomic MP3 write, so a process exit cannot strand a complete download.
 struct Outbox {

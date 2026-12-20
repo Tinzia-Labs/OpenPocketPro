@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import tempfile
+from pathlib import Path
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -65,6 +66,7 @@ def check():
         assert c.get("/api/organizer").status_code==401
         assert c.post("/api/search",json={"q":"test"}).status_code==401
         assert c.get("/api/processing").status_code == 401
+        assert c.get("/api/voices").status_code == 401
         assert c.get(base).status_code == 401
         assert c.post(base, content=audio).status_code == 401
         assert c.post("/api/gateway/status").status_code == 401
@@ -121,6 +123,13 @@ def check():
         assert assigned.is_success and assigned.json().get("voice_sample_enrolled"), assigned.text
         mike = c.get("/api/people").json()[0]
         assert c.get("/api/timeline?q=MIKE").json()["days"][0]["items"][0]["people"]==["Mike"]
+        voice = c.get("/api/voices",params={"recording":key}).json()["items"][0]
+        assert voice["person"]["id"] == mike["id"] and voice["start"] == 0
+        assert "embedding" not in json.dumps(voice)
+        page = c.get("/api/timeline?date=2026-03-28&participant=Mike").json()
+        assert page["days"][0]["items"][0]["duration"] == 1
+        assert not c.get("/api/timeline?participant=Other").json()["days"]
+        assert not c.get("/api/timeline?date=2026-03-29").json()["days"]
         rerun = c.post(url + "/diarize",headers={"X-Pocket":"1"}).json()
         assert c.get(url).json()["speaker_groups"][0]["person"]["id"]==mike["id"]
         run_id=rerun["id"]
@@ -212,6 +221,15 @@ def check():
         assert c.post(chapter+"/metadata",json={"marked":True,"title":"Ice skating"},headers=with_headers).is_success
         assert search_for("skating")[0]["kind"]=="conversation"
         assert len(c.get("/api/timeline?marked=true").json()["days"])==1
+        # Optional contract fixtures from this disposable, synthetic library only.
+        if os.getenv("POCKET_TEST_RESPONSES"):
+            folder = Path(os.environ["POCKET_TEST_RESPONSES"])
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, value in {"timeline": page, "voices": {"items": [voice], "more": False},
+                                "people": [mike], "conversation": c.get(chapter).json(),
+                                "search": c.post("/api/search", json={"q":"skating"},headers=with_headers).json(),
+                                 "processing": c.get("/api/processing").json()}.items():
+                (folder / (name + ".json")).write_text(json.dumps(value))
         assert c.post(chapter+"/edit?action=split&index=1",headers={"X-Pocket":"1"}).is_success
         a,b,_=days()[1]["items"]
         assert c.post("/api/conversations/"+b["id"]+"/edit?action=merge&previous="+a["id"],

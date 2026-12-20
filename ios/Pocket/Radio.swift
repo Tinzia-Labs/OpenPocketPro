@@ -1,0 +1,438 @@
+import Combine
+import CoreBluetooth
+import Foundation
+import Network
+
+#if HOTSPOT && os(iOS)
+    import NetworkExtension
+#endif
+
+enum Method: String, CaseIterable {
+    case auto = "Automatic"
+    case ble = "Bluetooth only"
+    case wifi = "Wi-Fi with manual retry"
+}
+
+@MainActor
+final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerDelegate,
+    @preconcurrency CBPeripheralDelegate
+{
+    let service = CBUUID(string: "001120A0-2233-4455-6677-889912345678")
+    let meta = CBUUID(string: "001120A3-2233-4455-6677-889912345678")
+    let audio = CBUUID(string: "001120A1-2233-4455-6677-889912345678")
+    private var central: CBCentralManager?
+    private var peer: CBPeripheral?
+    private var channel: CBCharacteristic?
+    private var ready = Set<CBUUID>()
+    private var inbox = [[String]]()
+    private var buffer: BLEBuffer?
+    private var interrupted = false
+    private var scanning = false
+    private var socket: NWConnection?
+    private var restored: CBPeripheral?
+    var onRestore: (() -> Void)?
+    var onPresence: (() -> Void)?
+    private var watching = false
+    func watch() {
+        guard peer == nil, selected != nil else { return }
+        watching = true
+        scan()
+    }
+    func stopWatch() { if watching { stopScan() } }
+    @Published var power: CBManagerState = .unknown
+    @Published var nearby = [UUID: CBPeripheral]()
+    @Published var signals = [UUID: Int]()
+    @Published var connected = false
+    @Published var recording = false
+    @Published var authenticated: Bool?
+    @Published var enumerated: Bool?
+    @Published var seen: Date?
+    @Published var battery: Int?
+    @Published var firmware: String?
+    @Published var storage: String?
+    @Published var state: String?
+    @Published var wifiFirmware: String?
+    @Published var progress: Double?
+    @Published var speed = [String: Double]()
+    @Published var transport: String?
+    @Published var joinName: String?
+    @Published var wifiPassed: Bool?
+    @Published var discovered: Bool?
+    var selected: UUID? { UserDefaults.standard.string(forKey: "peer").flatMap(UUID.init(uuidString:)) }
+    var keyName: String { "device-" + (selected?.uuidString ?? "") }
+    var name: String { UserDefaults.standard.string(forKey: "deviceName") ?? "Choose a Pocket" }
+    var rssi: Int? { selected.flatMap { signals[$0] } }
+    func choose(_ id: UUID, _ key: String) throws {
+        guard let p = nearby[id] else { throw Problem.disconnected }
+        let slot = "device-" + id.uuidString
+        let value = key.isEmpty ? Vault.get(slot) : key
+        guard Wire.validKey(value) else {
+            throw Problem("Enter the existing 16-character Pocket key from the Mac.")
+        }
+        try Vault.set(slot, value)
+        if selected != id {
+            battery = nil
+            storage = nil
+            firmware = nil
+            seen = nil
+            wifiFirmware = nil
+            wifiPassed = nil
+            speed = [:]
+            transport = nil
+        }
+        UserDefaults.standard.set(id.uuidString, forKey: "peer")
+        UserDefaults.standard.set(p.name ?? "Pocket", forKey: "deviceName")
+    }
+    func activate() {
+        if central == nil {
+            central = CBCentralManager(
+                delegate: self, queue: .main,
+                options: [CBCentralManagerOptionRestoreIdentifierKey: "com.tinzia.pocket.central"])
+        }
+    }
+    func scan() {
+        activate()
+        scanning = true
+        nearby.removeAll()
+        discovered = nil
+        if power == .poweredOn { beginScan() }
+    }
+    private func beginScan() {
+        central?.scanForPeripherals(withServices: [CBUUID(string: "5536"), CBUUID(string: "2222")])
+    }
+    func stopScan() {
+        watching = false
+        scanning = false
+        central?.stopScan()
+    }
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        power = central.state
+        if power == .poweredOn {
+            if scanning { beginScan() }
+            if restored != nil { onRestore?() }
+        } else {
+            interrupted = true
+            connected = false
+        }
+    }
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        let peers = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        for device in peers {
+            if device.identifier == selected && UserDefaults.standard.bool(forKey: "background") {
+                restored = device
+                device.delegate = self
+            } else {
+                central.cancelPeripheralConnection(device)
+            }
+        }
+        if restored == nil {
+            central.stopScan()
+            if UserDefaults.standard.bool(forKey: "background") && selected != nil {
+                watching = true
+                scanning = true
+            }
+        }
+        if power == .poweredOn { onRestore?() }
+    }
+    func centralManager(
+        _ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any],
+        rssi RSSI: NSNumber
+    ) {
+        let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? p.name ?? ""
+        guard name.hasPrefix("PKT01") || p.identifier == selected else { return }
+        nearby[p.identifier] = p
+        if RSSI.intValue != 127 { signals[p.identifier] = RSSI.intValue }
+        if p.identifier == selected {
+            discovered = true
+            if watching {
+                stopScan()
+                onPresence?()
+            }
+        }
+    }
+    func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
+        guard p === peer else {
+            if p !== restored { central.cancelPeripheralConnection(p) }
+            return
+        }
+        connected = true
+        p.delegate = self
+        p.readRSSI()
+        p.discoverServices([service])
+    }
+    func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        lost(p)
+    }
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        lost(p)
+    }
+    private func lost(_ p: CBPeripheral) {
+        guard p === peer else { return }
+        connected = false
+        interrupted = true
+        socket?.cancel()
+    }
+    func peripheral(_ p: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        if error == nil && RSSI.intValue != 127 { signals[p.identifier] = RSSI.intValue }
+    }
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard p === peer, let s = p.services?.first(where: { $0.uuid == service }) else {
+            lost(p)
+            return
+        }
+        p.discoverCharacteristics([meta, audio], for: s)
+    }
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        guard p === peer else { return }
+        for c in s.characteristics ?? [] where c.uuid == meta || c.uuid == audio {
+            if c.uuid == meta { channel = c }
+            if c.isNotifying { ready.insert(c.uuid) } else { p.setNotifyValue(true, for: c) }
+        }
+    }
+    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
+        guard p === peer, c.isNotifying, error == nil else {
+            lost(p)
+            return
+        }
+        ready.insert(c.uuid)
+    }
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        guard p === peer, let value = c.value, error == nil else {
+            lost(p)
+            return
+        }
+        if c.uuid == audio {
+            buffer?.add(value)
+            return
+        }
+        for message in Wire.messages(value) {
+            if message.first == "STA" {
+                recording = true
+                interrupted = true
+                socket?.cancel()
+            }
+            if message.first == "STO" { recording = false }
+            if inbox.count > 20000 {
+                interrupted = true
+                return
+            }
+            inbox.append(message)
+        }
+    }
+    private func wait(_ seconds: Double, until: () -> Bool) async throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + seconds
+        while !until() {
+            if interrupted { throw Problem.disconnected }
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                throw Problem("Pocket timed out. Check signal and retry.")
+            }
+            try await Task.sleep(for: .milliseconds(45))
+        }
+    }
+    func release() {
+        stopScan()
+        if let peer { central?.cancelPeripheralConnection(peer) }
+        if let restored { central?.cancelPeripheralConnection(restored) }
+        peer = nil
+        restored = nil
+        connected = false
+        channel = nil
+        ready.removeAll()
+        buffer = nil
+        inbox = []
+        progress = nil
+        recording = false
+        joinName = nil
+        socket?.cancel()
+    }
+    func open() async throws {
+        guard let id = selected, Wire.validKey(Vault.get(keyName)) else {
+            throw Problem("Run Pocket setup first.")
+        }
+        activate()
+        authenticated = nil
+        enumerated = nil
+        interrupted = false
+        discovered = nil
+        state = nil
+        try await wait(10) { power == .poweredOn }
+        stopWatch()
+        if let restored {
+            peer = restored
+            self.restored = nil
+        } else {
+            scan()
+            do { try await wait(15) { nearby[id] != nil } } catch {
+                discovered = false
+                throw error
+            }
+            stopScan()
+            peer = nearby[id]
+        }
+        guard let p = peer else { throw Problem.disconnected }
+        if p.state == .connected {
+            centralManager(central!, didConnect: p)
+        } else if p.state != .connecting {
+            central?.connect(p)
+        }
+        try await wait(15) { ready.contains(meta) && ready.contains(audio) }
+        guard try await ask("SK&" + Vault.get(keyName), "SK") == "OK" else {
+            authenticated = false
+            throw Problem("Pocket rejected this key. Use the Mac’s existing key. Do not reset Pocket.")
+        }
+        authenticated = true
+        seen = Date()
+        battery = nil
+        firmware = nil
+        storage = nil
+        state = nil
+        wifiFirmware = nil
+        if let b = try? await ask("BAT", "BAT"), let value = Int(b), (0...100).contains(value) {
+            battery = value
+        }
+        firmware = try? await ask("FW", "FW")
+        wifiFirmware = try? await ask("WF", "WF")
+        if let info = try? await ask("SPACE", "SPA") {
+            let fields = info.components(separatedBy: "&")
+            if fields.count == 2, let free = Int(fields[0]), let total = Int(fields[1]), free >= 0,
+                total >= free
+            {
+                storage = "\(total-free) MB used · \(free) MB free"
+            }
+        }
+        state = try await ask("STE", "STE")
+        guard state == "0", !recording else { throw Problem("Pocket is busy. Retry when idle.") }
+    }
+    private func send(_ cmd: String) throws {
+        guard !interrupted, connected, let p = peer, let channel, p.canSendWriteWithoutResponse else {
+            throw Problem.disconnected
+        }
+        let data = Data(("APP&" + cmd).utf8)
+        guard data.count <= p.maximumWriteValueLength(for: .withoutResponse) else { throw Problem.invalid }
+        p.writeValue(data, for: channel, type: .withoutResponse)
+    }
+    private func ask(_ cmd: String, _ response: String, timeout: Double = 5) async throws -> String {
+        inbox = []
+        try send(cmd)
+        try await wait(timeout) { inbox.contains { $0.first == response } }
+        guard let match = inbox.first(where: { $0.first == response }) else { throw Problem.invalid }
+        return match.dropFirst().joined(separator: "&")
+    }
+    func list() async throws -> [Clip] {
+        enumerated = false
+        _ = try await ask("LIST_DIRS", "DIRS_SUM", timeout: 12)
+        let days = try Wire.listing(inbox)
+        var clips = Set<Clip>()
+        for day in Set(days).sorted() {
+            try await Task.sleep(for: .milliseconds(200))
+            _ = try await ask("LIST&" + day, "LIST", timeout: 12)
+            clips.formUnion(try Wire.files(inbox, day: day))
+        }
+        enumerated = true
+        return clips.sorted { $0.order < $1.order }
+    }
+    private func select(_ file: Clip) async throws -> Int {
+        let size = try await ask(file.request, "U", timeout: 10)
+        guard let n = Int(size), (12...Wire.limit).contains(n) else { throw Problem.invalid }
+        return n
+    }
+    func download(_ file: Clip, wifi: Bool) async throws -> Data {
+        transport = wifi ? "Wi-Fi" : "Bluetooth"
+        progress = 0
+        defer {
+            buffer = nil
+            progress = nil
+        }
+        if wifi {
+            if wifiPassed == true { try await Task.sleep(for: .seconds(2)) }
+            return try await wireless(file)
+        }
+        buffer = BLEBuffer()
+        let started = Date()
+        let size = try await select(file)
+        while let count = buffer?.raw, count < size {
+            if interrupted { throw Problem.disconnected }
+            progress = Double(count) / Double(size)
+            try await wait(25) { buffer?.raw != count }
+        }
+        guard !interrupted, let audio = buffer else { throw Problem.disconnected }
+        let data = try Wire.verify(
+            audio.data, expected: size, raw: audio.raw, seconds: file.seconds, wifi: false)
+        speed["Bluetooth"] = Double(data.count) / max(0.001, -started.timeIntervalSinceNow)
+        return data
+    }
+    private func wireless(_ file: Clip) async throws -> Data {
+        wifiPassed = false
+        defer {
+            joinName = nil
+            socket?.cancel()
+            socket = nil
+            try? send("WIFIC")
+        }
+        _ = try await ask("WIFIO", "WIFIO", timeout: 10)
+        let creds = try await ask("WIFI", "WIFI").components(separatedBy: "&")
+        guard creds.count == 2, creds[0].hasPrefix("PKT01"), creds[0] == peer?.name,
+            creds[1] == String(Vault.get(keyName).prefix(8))
+        else { throw Problem.wifi }
+        joinName = creds[0]
+        let heartbeat = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { try? send("WPING") }
+            }
+        }
+        defer { heartbeat.cancel() }
+        #if HOTSPOT && os(iOS)
+            let config = NEHotspotConfiguration(ssid: creds[0], passphrase: creds[1], isWEP: false)
+            config.joinOnce = true
+            try? await NEHotspotConfigurationManager.shared.apply(config)
+        #endif
+        let until = Date().addingTimeInterval(50)
+        while try await ask("WIFIS", "WIFIS") != "1" {
+            guard Date() < until else { throw Problem.wifi }
+            try await Task.sleep(for: .seconds(1))
+        }
+        joinName = nil
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .wifi
+        let connection = NWConnection(host: "192.168.200.1", port: 8475, using: parameters)
+        socket = connection
+        connection.start(queue: .global(qos: .userInitiated))
+        try await wait(10) {
+            if case .ready = connection.state { return true }
+            return false
+        }
+        let started = Date()
+        let size = try await select(file)
+        try await Task.sleep(for: .milliseconds(300))
+        guard case .ready = connection.state else { throw Problem.wifi }
+        try send("U&WIFI")
+        var bytes = Data()
+        let target = size + Wire.marker.count
+        while bytes.count < target {
+            guard !interrupted else { throw Problem.disconnected }
+            let deadline = DispatchWorkItem { connection.cancel() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: deadline)
+            defer { deadline.cancel() }
+            let chunk: Data = try await withCheckedThrowingContinuation { continuation in
+                connection.receive(
+                    minimumIncompleteLength: 1, maximumLength: min(65536, target - bytes.count)
+                ) { data, _, _, error in
+                    guard error == nil, let data, !data.isEmpty else {
+                        continuation.resume(throwing: Problem.wifi)
+                        return
+                    }
+                    continuation.resume(returning: data)
+                }
+            }
+            bytes.append(chunk)
+            progress = Double(bytes.count) / Double(target)
+        }
+        let data = try Wire.verify(
+            bytes, expected: size, raw: bytes.count - Wire.marker.count, seconds: file.seconds, wifi: true)
+        speed["Wi-Fi"] = Double(size) / max(0.001, -started.timeIntervalSinceNow)
+        wifiPassed = true
+        try? await wait(3) { inbox.contains { $0.first == "OFF" } }
+        return data
+    }
+}

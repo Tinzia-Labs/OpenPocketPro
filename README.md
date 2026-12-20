@@ -1,6 +1,8 @@
 # OpenPocketPro · experimental beta
 
-A single-owner phone library for Pocket recordings. The Mac handles Bluetooth and Wi-Fi,
+A single-owner phone library for Pocket recordings. See the [native iPhone beta](ios/README.md) for direct synchronization and the SwiftUI client.
+
+The Mac handles Bluetooth and Wi-Fi,
 Tuna stores audio and queues work, and private OpenAI-compatible endpoints on a
 GPU host handle transcription and summaries. The phone can also import files.
 

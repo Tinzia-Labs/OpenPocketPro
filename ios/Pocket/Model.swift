@@ -1,0 +1,393 @@
+import CoreBluetooth
+import Foundation
+import Network
+import SwiftUI
+
+enum Outcome: String {
+    case passed = "Passed"
+    case warning = "Warning"
+    case failed = "Failed"
+    case untested = "Not Tested"
+    init(_ value: Bool?) { self = value.map { $0 ? .passed : .failed } ?? .untested }
+    var color: Color {
+        switch self {
+        case .passed: return .green
+        case .warning: return .orange
+        case .failed: return .red
+        case .untested: return .secondary
+        }
+    }
+}
+struct Check: Identifiable {
+    let id: String, result: Outcome, tip: String
+    init(_ title: String, _ outcome: Outcome, _ advice: String) {
+        id = title
+        result = outcome
+        tip = advice
+    }
+}
+
+@MainActor final class Model: ObservableObject {
+    let radio = Radio()
+    let queue = Uploads.shared
+    let monitor = NWPathMonitor()
+    @Published var server: Server
+    @Published var page: Page?
+    @Published var people = [Person]()
+    @Published var cached: Date?
+    @Published var revision = 0
+    @Published var message: String?
+    @Published var status = "Ready"
+    @Published var busy = false
+    @Published var setup = false
+    @Published var available: Bool?
+    @Published var online: Bool?
+    @Published var credential: Bool?
+    @Published var processing: Outcome = .untested
+    @Published var remaining: Int?
+    @Published var isSignedIn = false
+    @Published var libraryError: String?
+    @Published var active = true
+    @AppStorage("method") var method = Method.auto
+    @AppStorage("background") var background = false
+    @AppStorage("cellular") var cellular = false
+    private var started = false
+    private var lastPass = Date.distantPast
+    private var refreshing = false
+    private var selectedScope: String { server.scope }
+    init() {
+        server =
+            (try? Server(UserDefaults.standard.string(forKey: "server") ?? Server.standard))
+            ?? (try! Server(Server.standard))
+        isSignedIn = !server.token.isEmpty
+        do { try queue.configure(server) } catch {
+            message = "Could not open the queue. Unlock the phone and retry."
+        }
+    }
+    func phase(_ phase: ScenePhase) {
+        active = phase == .active
+        if active {
+            radio.stopWatch()
+            revision += 1
+            Task {
+                await refresh()
+                await queue.drain()
+            }
+        } else if phase == .background && background && !busy && !setup && !server.upload.isEmpty {
+            radio.watch()
+        }
+    }
+    func start() {
+        guard !started else { return }
+        started = true
+        setup = !UserDefaults.standard.bool(forKey: "configured")
+        queue.onChange = { [weak self] in
+            Task {
+                await self?.heartbeat()
+                await self?.refresh()
+            }
+        }
+        radio.onRestore = { [weak self] in Task { await self?.sync() } }
+        radio.onPresence = { [weak self] in
+            guard let self, self.background, !self.busy, !self.setup, !self.server.upload.isEmpty else {
+                return
+            }
+            Task { await self.sync() }
+        }
+        if background && radio.selected != nil { radio.activate() }
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                guard let self else { return }
+                self.online = path.status == .satisfied
+                if self.online == true {
+                    self.revision += 1
+                    await self.queue.drain()
+                    await self.refresh()
+                    await self.heartbeat()
+                } else {
+                    self.available = false
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "Pocket.path"))
+        Task {
+            await refresh()
+            while !Task.isCancelled {
+                if background && !setup && !server.upload.isEmpty && radio.selected != nil
+                    && -lastPass.timeIntervalSinceNow > 90
+                {
+                    await sync()
+                }
+                if active || background {
+                    await queue.drain()
+                    await heartbeat()
+                }
+                if active { await refresh() }
+                try? await Task.sleep(for: .seconds(45))
+            }
+        }
+    }
+    func explain(_ error: Error) -> String {
+        if let problem = error as? Problem { return problem.message }
+        if error is DecodingError { return "Unexpected server response. Check the OpenPocketPro version." }
+        return "Could not complete the request. Check your connection and retry."
+    }
+    func connect(origin: String, user: String, password: String, key: String, generate: Bool) async throws {
+        guard !busy else { throw Problem("Wait for sync to finish.") }
+        let target = try Server(origin)
+        guard target.scope == server.scope || queue.ledger.pending.isEmpty else {
+            throw Problem("Finish pending uploads before switching servers.")
+        }
+        let health = try await target.get(OK.self, "/healthz")
+        guard health.ok else { throw Problem("Server unavailable.") }
+        if !user.isEmpty || !password.isEmpty { try await target.login(user, password) }
+        var value = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if generate {
+            guard value.isEmpty else { throw Problem("Choose either a new key or your existing key.") }
+            value = try await target.get(NewKey.self, "/api/account/upload-keys", post: ["name": "iPhone"])
+                .key
+        }
+        if !value.isEmpty {
+            guard
+                value.utf8.count >= 32
+                    && value.allSatisfy({ $0.isASCII && !$0.isWhitespace && !$0.isNewline })
+            else { throw Problem("Check the gateway key.") }
+            let prior = target.upload
+            try Vault.set("upload-" + target.scope, value)
+            do {
+                _ = try await target.get(
+                    OK.self, "/api/gateway/status", post: ["status": "idle"], gateway: true)
+            } catch {
+                try Vault.set("upload-" + target.scope, prior)
+                throw error
+            }
+        }
+        if target.token.isEmpty && target.upload.isEmpty {
+            throw Problem("Sign in or enter a dedicated upload key.")
+        }
+        if !target.token.isEmpty { _ = try await target.get([Person].self, "/api/people") }
+        if !target.upload.isEmpty {
+            _ = try await target.get(OK.self, "/api/gateway/status", post: ["status": "idle"], gateway: true)
+        }
+        try queue.configure(target)
+        UserDefaults.standard.set(target.url.absoluteString, forKey: "server")
+        if selectedScope != target.scope {
+            page = nil
+            people = []
+            cached = nil
+            processing = .untested
+            remaining = nil
+        }
+        server = target
+        isSignedIn = !target.token.isEmpty
+        available = true
+        revision += 1
+        await heartbeat()
+        await refresh()
+    }
+    func signOut() async throws {
+        let current = server
+        if !current.token.isEmpty { _ = try? await current.get(OK.self, "/api/logout", post: [:]) }
+        try Vault.set("session-" + current.scope, "")
+        page = nil
+        people = []
+        cached = nil
+        isSignedIn = false
+        revision += 1
+        try current.cache.clear()
+    }
+    func refresh() async {
+        guard isSignedIn, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        let target = server
+        do {
+            let (p, stamp) = try await target.library(Page.self, "/api/timeline")
+            guard selectedScope == target.scope, isSignedIn else { return }
+            page = p
+            cached = stamp
+            available = stamp == nil
+            libraryError = nil
+            if stamp == nil, let names = try? await target.get([Person].self, "/api/people"), isSignedIn,
+                selectedScope == target.scope
+            {
+                people = names
+            }
+        } catch {
+            guard selectedScope == target.scope, isSignedIn else { return }
+            libraryError = explain(error)
+            if page != nil && cached == nil {
+                cached = target.cache.modified(
+                    target.cache.folder.appendingPathComponent(Data("/api/timeline".utf8).sha))
+            }
+        }
+    }
+    func heartbeat() async {
+        guard !server.upload.isEmpty else {
+            credential = nil
+            return
+        }
+        var fields: [String: Any] = [
+            "status": queue.warning != nil ? "error" : busy ? "running" : "idle",
+            "pending": queue.ledger.pending.count + (remaining ?? 0), "failures": queue.failures,
+        ]
+        fields["device_seen"] = radio.seen?.timeIntervalSince1970
+        fields["battery"] = radio.battery
+        fields["last_sync"] = queue.ledger.last?.timeIntervalSince1970
+        fields["transport"] = radio.transport
+        if queue.warning != nil { fields["last_error"] = "UploadPending" }
+        do {
+            _ = try await server.get(OK.self, "/api/gateway/status", post: fields, gateway: true)
+            credential = true
+            available = true
+        } catch {
+            credential = error is Problem ? false : nil
+            if error is URLError { available = false }
+        }
+    }
+    func sync(checkOnly: Bool = false) async {
+        guard !busy else { return }
+        busy = true
+        lastPass = Date()
+        defer {
+            busy = false
+            radio.release()
+            Task { await heartbeat() }
+        }
+        status = "Looking for Pocket…"
+        remaining = nil
+        do {
+            try queue.configure(server)
+            message = nil
+            await queue.drain(force: true)
+            var wifi = method != .ble && (active || method == .wifi)
+            var retries = 0
+            while true {
+                do {
+                    try await radio.open()
+                    let clips = try await radio.list()
+                    if method == .auto
+                        && ((radio.battery ?? 0) <= 10
+                            || !["1.7", "1.8"].contains(
+                                radio.firmware?.split(separator: ".").prefix(2).joined(separator: ".") ?? ""))
+                    {
+                        wifi = false
+                    }
+                    guard let device = radio.selected else { throw Problem.disconnected }
+                    let todo = clips.filter { queue.ledger.needs(device.uuidString + $0.identity) }
+                    remaining = todo.count
+                    if checkOnly {
+                        status = "Pocket check complete"
+                        return
+                    }
+                    if !todo.isEmpty && server.upload.isEmpty {
+                        throw Problem("Add an iPhone upload key in Settings.")
+                    }
+                    for clip in todo {
+                        if !active && !background {
+                            throw Problem("Sync paused. Return to Pocket and retry.")
+                        }
+                        if method == .auto && !active { wifi = false }
+                        guard freeBytes > Int64(clip.seconds) * 4000 + 32_000_000 else {
+                            throw Problem("Free space on the phone and retry.")
+                        }
+                        status = wifi ? "Waiting for Pocket Wi-Fi…" : "Downloading over Bluetooth…"
+                        let bytes = try await radio.download(clip, wifi: wifi)
+                        try await queue.enqueue(bytes, file: clip, key: device.uuidString + clip.identity)
+                        remaining = max(0, (remaining ?? 1) - 1)
+                        if !wifi { await queue.drain() }
+                    }
+                    if todo.isEmpty && queue.ledger.pending.isEmpty && !server.upload.isEmpty {
+                        await heartbeat()
+                        if credential == true { try queue.recordEmptySync() }
+                    }
+                    status = "Checked Pocket · " + Date().formatted(date: .omitted, time: .shortened)
+                    break
+                } catch {
+                    radio.release()
+                    if radio.authenticated == false || checkOnly || radio.state.map({ $0 != "0" }) == true {
+                        throw error
+                    }
+                    if wifi && radio.wifiPassed == false {
+                        guard method == .auto else { throw Problem.wifi }
+                        wifi = false
+                        status = "Wi-Fi unavailable · reconnecting for Bluetooth"
+                    } else {
+                        retries += 1
+                        guard retries <= 1 else { throw error }
+                        status = "Reconnecting…"
+                    }
+                    try await Task.sleep(for: .seconds(2))
+                }
+            }
+        } catch { status = explain(error) }
+        radio.release()
+        await queue.drain()
+    }
+    var freeBytes: Int64 {
+        (try? Files.root.deletingLastPathComponent().resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey
+        ]).volumeAvailableCapacityForImportantUsage) ?? 0
+    }
+    func diagnose() async {
+        if radio.selected != nil {
+            await sync(checkOnly: true)
+        } else {
+            radio.scan()
+            try? await Task.sleep(for: .seconds(5))
+            radio.discovered = !radio.nearby.isEmpty
+            radio.stopScan()
+        }
+        available = (try? await server.get(OK.self, "/healthz").ok) ?? false
+        await heartbeat()
+        processing = .untested
+        if isSignedIn {
+            do {
+                let report = try await server.get(Processing.self, "/api/processing")
+                processing =
+                    (report.recordings + report.conversations).contains { $0.status == "failed" }
+                    ? .warning : .passed
+            } catch { processing = .failed }
+        }
+    }
+    var checks: [Check] {
+        let auth = CBManager.authorization
+        return [
+            Check(
+                "Bluetooth permission", auth == .notDetermined ? .untested : Outcome(auth == .allowedAlways),
+                "Allow Bluetooth in iPhone Settings."),
+            Check(
+                "Bluetooth radio", radio.power == .unknown ? .untested : Outcome(radio.power == .poweredOn),
+                "Turn Bluetooth on and exit Airplane Mode."),
+            Check(
+                "Pocket discovery", Outcome(radio.discovered),
+                "Move Pocket closer. Wait for the Mac to disconnect."),
+            Check("Authentication", Outcome(radio.authenticated), "Use the current key from the Mac."),
+            Check("Recording list", Outcome(radio.enumerated), "Stop recording and retry near the phone."),
+            Check(
+                "Wi-Fi transfer", Outcome(radio.wifiPassed),
+                "Test with a new recording. Join Pocket Wi-Fi and allow Local Network."),
+            Check(
+                "Internet connectivity",
+                online == false
+                    ? .failed : available == true ? .passed : online == true ? .warning : .untested,
+                "Reconnect to Wi-Fi or cellular. A path alone does not prove internet access."),
+            Check("Server HTTPS", Outcome(available), "Check the URL, certificate and your route to Tuna."),
+            Check("Upload credential", Outcome(credential), "Verify the dedicated iPhone key in Settings."),
+            Check(
+                "Local space", freeBytes > 300_000_000 ? .passed : .warning,
+                "Free storage before syncing large files."),
+            Check(
+                "Pending downloads", remaining.map { $0 == 0 ? .passed : .warning } ?? .untested,
+                "Tap Sync Now with Pocket nearby."),
+            Check(
+                "Upload queue",
+                queue.warning != nil ? .failed : queue.ledger.pending.isEmpty ? .passed : .warning,
+                "Reconnect to the server and retry."),
+            Check(
+                "Background configuration", background ? .passed : .warning,
+                "Enable background sync. iOS decides when the app runs."),
+            Check("Server processing", processing, "Sign in and check failed jobs in administration."),
+        ]
+    }
+}

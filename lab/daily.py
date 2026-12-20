@@ -306,7 +306,7 @@ def register(app, database, owner):
     protected = [Depends(owner)]
 
     @app.get("/api/timeline", dependencies=protected)
-    def timeline(q: str="", offset: int=0, date: str="", marked: bool=False):
+    def timeline(q: str="", offset: int=0, date: str="", marked: bool=False, participant: str=""):
         with database() as db:
             rebuild(db)
             days = {}
@@ -332,9 +332,13 @@ def register(app, database, owner):
                                                            owner=item.get("owner"),due=item.get("due")))
                 else:
                     day["pending"] += 1
-                if query in content.casefold() and (not date or date==row["day"]) and (not marked or saved):
+                if (query in content.casefold() and (not date or date==row["day"]) and (not marked or saved)
+                        and (not participant or participant in names)):
+                    duration = None
+                    if all(p["end"] is not None for p in parts):
+                        duration = max(p["epoch"] + p["end"] - p["start"] for p in parts) - parts[0]["epoch"]
                     day["items"].append(dict(id=row["id"],start=row["start"],title=title,marked=saved,
-                        duration=max(0,parts[-1]["epoch"]-parts[0]["epoch"]+(parts[-1]["end"] or parts[-1]["start"])-parts[-1]["start"]),
+                        duration=duration,
                         people=names,status=row["status"],previous=previous,summary=summary.get("summary",""),
                         files=len({p["recording"] for p in parts})))
             for digest in db.execute("""SELECT day,overview FROM digests

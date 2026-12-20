@@ -1065,6 +1065,32 @@ def list_people():
         return output
 
 
+@app.get("/api/voices", dependencies=[Depends(owner)])
+def voices(recording: str = "", offset: int = 0):
+    """Latest successful run per recording. Never return voice vectors."""
+    with database() as db:
+        rows = db.execute("""SELECT d.id,d.recording_id,r.name FROM recordings r
+            JOIN diarization_runs d ON d.id=(SELECT id FROM diarization_runs
+                WHERE recording_id=r.id AND status='ready' ORDER BY created DESC LIMIT 1)
+            WHERE (?='' OR r.id=?) ORDER BY r.created DESC,r.id LIMIT 31 OFFSET ?""",
+            (recording, recording, max(0, offset))).fetchall()
+        output = []
+        for row in rows[:30]:
+            run = row["id"]
+            samples = {}
+            for turn in db.execute("""SELECT speaker_id,start,end FROM diarization_turns
+                    WHERE diarization_run_id=? AND overlap=0 AND end>start
+                    ORDER BY end-start DESC, ordinal""", (run,)):
+                samples.setdefault(turn["speaker_id"], (turn["start"], turn["end"]))
+            ids = [r[0] for r in db.execute("""SELECT speaker_id FROM speaker_assignments
+                    WHERE diarization_run_id=? ORDER BY speaker_id""", (run,))]
+            for group in speaker_groups(db, run, ids):
+                start, end = samples.get(group["speaker_id"], (None, None))
+                output.append(dict(group, diarization_run_id=run, recording_id=row["recording_id"],
+                                   name=row["name"], start=start, end=end))
+        return {"items": output, "more": len(rows) > 30}
+
+
 @app.post("/api/people", dependencies=[Depends(owner)])
 async def create_person(request: Request):
     data = await request.json()

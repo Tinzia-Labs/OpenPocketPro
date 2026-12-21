@@ -72,7 +72,7 @@ struct Chrome: ViewModifier {
                         .foregroundStyle(radio.connected ? Pal.accent : Pal.muted)
                 }.accessibilityLabel(
                     "Pocket " + (radio.battery.map { "battery \($0) percent" } ?? "battery unreported") + ", "
-                        + (radio.connected ? "connected" : "not connected"))
+                        + radio.connectionLabel)
             }
             ToolbarItem(placement: .trailing) {
                 if model.isSignedIn {

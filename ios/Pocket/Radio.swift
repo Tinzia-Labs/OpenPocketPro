@@ -48,7 +48,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
     }
     func stopWatch() {
         if watching { stopScan() }
-        if listening { release() }
+        if listening { release(idle: true) }
     }
 
     // Keep only the control subscription while idle. The device sends MCU&STO
@@ -68,6 +68,13 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
     @Published var nearby = [UUID: CBPeripheral]()
     @Published var signals = [UUID: Int]()
     @Published var connected = false
+    @Published private(set) var releasedWhileIdle = false
+    var connectionLabel: String {
+        if connected { return recording ? "Recording" : "Connected" }
+        if selected == nil { return "Not paired" }
+        if power == .poweredOff { return "Bluetooth off" }
+        return releasedWhileIdle ? "Paired · Idle" : "Disconnected"
+    }
     @Published var recording = false
     @Published var authenticated: Bool?
     @Published var enumerated: Bool?
@@ -170,6 +177,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             if restored != nil { onRestore?() }
         } else {
             discoveryTimeout?.cancel()
+            releasedWhileIdle = false
             interrupted = true
             connected = false
             discoveredPeer = nil
@@ -321,7 +329,8 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             try await Task.sleep(for: .milliseconds(45))
         }
     }
-    func release() {
+    func release(idle: Bool = false) {
+        releasedWhileIdle = idle && connected && authenticated == true && !interrupted
         listening = false
         candidate = nil
         discoveredPeer = nil
@@ -342,6 +351,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
         socket?.cancel()
     }
     func open() async throws {
+        releasedWhileIdle = false
         if candidate == nil && listening && connected && peer?.identifier == selected {
             listening = false
             enumerated = nil

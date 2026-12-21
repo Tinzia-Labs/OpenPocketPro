@@ -421,7 +421,7 @@ enum Tab: Int, CaseIterable, Identifiable {
                 status = "Listening for Pocket to finish recording"
             } else {
                 let shouldWatch = inBackground && canAutoSync && radio.authenticated != false && radio.power != .unauthorized
-                radio.release()
+                radio.release(idle: finished || (checkOnly && radio.enumerated == true))
                 if shouldWatch && radio.power != .poweredOn {
                     // Power restoration can wake a suspended central without a timer.
                     radio.watch()

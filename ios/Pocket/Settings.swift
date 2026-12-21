@@ -24,7 +24,7 @@ struct Dashboard: View {
                         Image(systemName: "waveform").font(.largeTitle).foregroundStyle(Pal.accent)
                         VStack(alignment: .leading) {
                             Text(radio.name).font(.headline)
-                            Text(radio.recording ? "Recording" : radio.connected ? "Connected" : "Disconnected")
+                            Text(radio.connectionLabel)
                                 .foregroundStyle(Pal.muted)
                         }
                     }
@@ -35,7 +35,11 @@ struct Dashboard: View {
                     if let seen = radio.seen { Text("Last read " + seen.formatted()).font(.caption) }
                 }.padding(.vertical, 8)
             } footer: {
-                Text(radio.connected ? "" : "Device readings are last known and may be stale.")
+                if radio.releasedWhileIdle {
+                    Text("Pocket stays paired between checks. The app disconnects when idle and reconnects for the next sync. Readings are from the last check.")
+                } else if !radio.connected && radio.selected != nil {
+                    Text("Device readings are last known and may be stale.")
+                }
             }.row()
             Section("Storage") {
                 if let used = radio.usedMB, let total = radio.totalMB, total > 0 {
@@ -207,7 +211,7 @@ struct SettingsScreen: View {
                 } label: {
                     Label(
                         (radio.battery.map { "\($0)%" } ?? "Battery unreported") + " · "
-                            + (radio.connected ? "Connected" : "Disconnected"), systemImage: "waveform")
+                            + radio.connectionLabel, systemImage: "waveform")
                 }
                 NavigationLink("Health & diagnostics") { Health() }
                 #if os(iOS)

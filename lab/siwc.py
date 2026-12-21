@@ -132,7 +132,7 @@ def credentials(tokens, old):
     return result
 
 
-async def exchange(http, attempt, params, prior=None):
+async def exchange(http, attempt, params, prior=None, pending=None):
     if not secrets.compare_digest(params.get("state", ""), attempt["state"]):
         raise PlanError("Sign-in state did not match.")
     if params.get("error") or not params.get("code"):
@@ -141,6 +141,10 @@ async def exchange(http, attempt, params, prior=None):
     client = params.get("client_id", expected)
     if not client or client == DYNAMIC or (expected != DYNAMIC and client != expected):
         raise PlanError("Invalid OpenPocketPro registration.")
+    # Save only the public client ID before the exchange. A failed network request
+    # must not cause another dynamic registration or persist a callback code.
+    if pending is not None and expected == DYNAMIC:
+        save(pending, {"client_id": client})
     response = await document(http, "POST", TOKEN, data=dict(grant_type="authorization_code",
         client_id=client, code=params["code"], code_verifier=attempt["verifier"],
         redirect_uri=attempt["redirect_uri"], resource=RESOURCE))

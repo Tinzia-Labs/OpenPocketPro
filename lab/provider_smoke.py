@@ -1,5 +1,6 @@
-"""Disposable provider contract tests. No live data, bearer credentials or network."""
+"""Disposable provider contract tests. No live data, real credentials or external requests."""
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -14,11 +15,59 @@ from fastapi.testclient import TestClient
 import httpx
 import jwt
 
-from . import calibration, siwc
+from . import calibration, connect_chatgpt, siwc
+
+
+def check_browser(root):
+    """Exercise both sides of the actual loopback listener with a fake issuer."""
+    folder = root / "helper"
+
+    def browser(url):
+        with httpx.Client(trust_env=False, timeout=5) as client:
+            redirect = client.get(url)
+            query = parse_qs(urlsplit(redirect.headers["location"]).query)
+            uri = query["redirect_uri"][0]
+            assert client.get(uri, params={"state": "wrong"}).status_code == 400
+            result = client.get(uri, params={"state": query["state"][0],
+                                "client_id": "issued", "code": "one-use-fixture"})
+            assert "one-use-fixture" not in result.text and "private-error" not in result.text
+            assert result.headers["cache-control"] == "no-store"
+            return query["client_id"][0], result
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        calls = []
+
+        def launch(url):
+            calls.append(pool.submit(browser, url))
+
+        with (patch("sys.argv", ["helper", "--open", "--folder", str(folder)]),
+              patch("webbrowser.open", side_effect=launch),
+              patch("builtins.print"),
+              patch.object(siwc, "discovery", return_value="https://example.invalid/keys"),
+              patch.object(siwc, "document", side_effect=httpx.ConnectError("private-error"))):
+            try:
+                asyncio.run(connect_chatgpt.main())
+            except httpx.ConnectError:
+                pass
+            else:
+                raise AssertionError("A blocked exchange must fail")
+            client, result = calls.pop().result()
+            assert client == siwc.DYNAMIC and result.status_code == 502
+            assert "Connection incomplete" in result.text and "Sign-in verified" not in result.text
+            assert not (folder / "session.json").exists()
+            with (patch.object(siwc, "exchange", return_value={"client_id": "issued", "subject": "test"}),
+                  patch.object(siwc, "catalog", return_value=[])):
+                asyncio.run(connect_chatgpt.main())
+            client, result = calls.pop().result()
+            assert client == "issued" and result.status_code == 200
+            assert "Sign-in verified" in result.text and "Mac only" in result.text
+            assert not (folder / "pending-client.json").exists()
+            assert siwc.read(folder / "registration.json")["client_id"] == "issued"
 
 
 def check(root):
     from .app import app
+    check_browser(root)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
     host = siwc.host_id(root / "browser")
@@ -105,6 +154,16 @@ def check(root):
                 pass
             else:
                 raise AssertionError("Missing plan scope accepted")
+            pending = root / "pending-client.json"
+            with patch.object(http, "request", side_effect=httpx.ConnectError("blocked")):
+                try:
+                    await siwc.exchange(http, attempt, params, pending=pending)
+                except httpx.ConnectError:
+                    pass
+                else:
+                    raise AssertionError("Blocked token exchange succeeded")
+            assert siwc.read(pending) == {"client_id": "issued"}
+            assert pending.stat().st_mode & 0o777 == 0o600
             return await siwc.exchange(http, attempt, params)
 
     account = asyncio.run(fake_sign_in())
@@ -159,7 +218,7 @@ def check(root):
             assert c.get(base).json()["limited"] and len(inputs) == 4
         assert not post("disconnect").json()["connected"] and not path.exists()
         assert set(c.get(base).json()["routes"].values()) == {"ollama"}
-    print("PASS · PKCE, signed OIDC, scope, owner, pairing, rotation, catalog, synthetic gate, local routing, consent, replay, limits and disconnect")
+    print("PASS · loopback failure and retry, PKCE, signed OIDC, scope, owner, pairing, rotation, catalog, synthetic gate, local routing, consent, replay, limits and disconnect")
 
 
 if __name__ == "__main__":

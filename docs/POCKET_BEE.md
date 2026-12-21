@@ -1,0 +1,64 @@
+# Pocket and Bee listening test
+
+Keep private files under the ignored `data/comparison/` folder on the Mac, outside shared or cloud-synced folders. Keep personal details out of git, external transcripts, analytics and remote inference. Three paired samples are an initial screen. They cannot establish an overall winner.
+
+## Match before scoring
+
+1. Take 150 seconds each of technical discussion, ordinary conversation and noisy speech. Use the same interval for every system. Match the source clock and two distinctive spoken moments near opposite ends. Account for recorder clock offsets. Mark unaligned windows as unmatched. Keep a source hash, start, duration, device and transcript version locally.
+2. Listen to the original before reading either transcript. Make a reference list of names, technical terms, values with units, corrections, negations and commitments. Flag unintelligible spans and exclude them from word scoring. Two listeners should resolve consequential disagreements when possible.
+3. Use the actual Pocket transcript and the corresponding Bee text. Record correct occurrences divided by audible reference occurrences in each category. Count substitutions, omissions and additions separately. Flag each change to a task, owner, due date, quantity or decision. Flag wrong assignments separately from misspellings. Preserve missing denominators as unknown.
+4. Log confirmed recording gaps in seconds separately from transcription misses. A silent or damaged interval needs independent evidence of what happened. Bee provides no audio in this setup. A gap in its text is an omission with unknown capture status. An ASR scouting pass can help locate passages but cannot serve as the reference or the product transcript.
+5. For the summarizer-only comparison, freeze one transcript per excerpt. Use the same text and the exact prompt in [compare_pocket.py](../scripts/compare_pocket.py) for Qwen3 8B, Qwen3 14B and the single approved ChatGPT model. Check the input hashes before comparing. Score against what that input actually says. Keep input transcription errors in the transcript sheet.
+6. Score Bee's existing summary against the audible reference as **end-to-end**. Use it only when the intervals align. If its summary covers more time, exclude out-of-window claims from scoring when attributable, otherwise mark the sample unmatched. Do not call them inventions. Keep these results separate from the controlled ranking.
+
+## Scorecard
+
+Use one row per system and excerpt. First list the expected facts and action items, then break each response into atomic claims. An action is complete only if its task, owner and stated deadline agree, including unknowns. Report missed actions even when the summary is otherwise fluent.
+
+| Metric | Measurement |
+| --- | --- |
+| Factual precision | Supported claims / all checkable claims |
+| Fact coverage | Correct expected facts / reference facts |
+| Missed actions | Missing or materially wrong actions / reference actions |
+| Invented details | Count claims absent from the evidence, including fabricated owners or deadlines |
+| Contradictions | Count claims directly contradicted by the evidence |
+| Consequential errors | Log exact timestamp and change to the follow-up, with severity |
+
+Zero denominator means N/A. Retain counts for each clip and pool numerators and denominators only within the same evaluation mode. Do not average away a wrong technical instruction.
+
+## Local execution
+
+Use Python 3 and a loopback-only Ollama installation with both local models. The runner does not send anything to ChatGPT or Bee. It uses the two fixed local model tags, disables proxies and redirects, and refuses silent input changes. Supply one file named `transcript.txt` per sample.
+
+```sh
+python3 scripts/compare_pocket.py data/comparison/synthetic --synthetic
+python3 scripts/compare_pocket.py data/comparison/technical
+python3 scripts/compare_pocket.py data/comparison/ordinary
+python3 scripts/compare_pocket.py data/comparison/noisy
+```
+
+For ChatGPT, use only the synthetic sample until the owner reviews and approves the exact selected transcript for one external request. Never send audio. Record the model and date with its response. No real content from the local test belongs in this document.
+
+## Synthetic calibration
+
+The public fixture in the runner covers a corrected unit, protocol versions, a proposed change, a passed snapshot and an untested restore. This in-session ChatGPT exercise is a scoring example, with the rubric visible. It is not an independent API call or evidence of real recording performance.
+
+```json
+{
+  "facts": [
+    "Lab cluster Cedar should use NFSv4.1, not NFSv3.",
+    "The test used two 25 GbE links.",
+    "The corrected copy size was 18 GiB.",
+    "The snapshot succeeded.",
+    "The restore has not been tested.",
+    "SMB Multichannel next month was suggested but not approved."
+  ],
+  "actions": [
+    {"task": "Verify the DS460C serial numbers", "owner": "Dev Ortiz", "due": "Tuesday 14:30 UTC"},
+    {"task": "Send the checksum report to Mei Lin", "owner": "Rina Shah", "due": null}
+  ],
+  "uncertainties": ["No deadline was set for the checksum report."]
+}
+```
+
+Manual calibration score for this example is 6/6 expected factual points, 0/2 missed actions, zero inventions and zero contradictions. Six points count the facts above and action details are graded separately. The corrected unit is GiB. Approving the switch, asserting a successful restore, or applying Tuesday's deadline to both tasks would each change a follow-up.

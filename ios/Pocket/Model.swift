@@ -127,7 +127,7 @@ enum Tab: Int, CaseIterable, Identifiable {
         queue.onChange = { [weak self] in
             Task {
                 await self?.heartbeat()
-                if self?.active == true { await self?.refresh() }
+                if self?.active == true { Task { await self?.refresh() } }
             }
         }
         radio.onRestore = { [weak self] in self?.automaticPass() }

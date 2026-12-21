@@ -29,12 +29,7 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
     }
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         MainActor.assumeIsolated {
-            let done = Uploads.shared.finished
-            Uploads.shared.finished = nil
-            Task { @MainActor in
-                await Uploads.shared.drain()
-                done?()
-            }
+            Uploads.shared.finishEvents()
         }
     }
 }
@@ -67,7 +62,40 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
     @Published var warning: String?
     @Published var failures = 0
     var finished: (() -> Void)?
-    var onChange: (() -> Void)?
+    var onChange: (() -> Task<Void, Never>)?
+    private var lastReport: Task<Void, Never>?
+
+    func finishEvents() {
+        let done = finished
+        let report = lastReport
+        finished = nil
+        lastReport = nil
+        Task {
+            await drain()
+            guard let done else { return }
+            Self.finishAfterReport(report, completion: done)
+        }
+    }
+
+    // iOS may suspend us immediately after completion. Give the receipt heartbeat
+    // a bounded chance to finish without making queue durability depend on it.
+    static func finishAfterReport(_ report: Task<Void, Never>?, within budget: Duration = .seconds(3),
+                                  completion: @escaping () -> Void) {
+        guard let report else { completion(); return }
+        var pending: (() -> Void)? = completion
+        let deadline = Task { @MainActor in
+            do { try await Task.sleep(for: budget) } catch { return }
+            pending?()
+            pending = nil
+        }
+        Task { @MainActor in
+            await report.value
+            deadline.cancel()
+            pending?()
+            pending = nil
+        }
+    }
+
     private var loaded = false
     private var starting = false
     private var active: String?
@@ -174,7 +202,7 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
         guard active == nil || active == file, ledger.pending.first?.file == file else { return }
         active = nil
         progress = nil
-        defer { onChange?() }
+        defer { lastReport = onChange?() }
         do {
             guard !interrupted, let response else { throw Problem("Upload interrupted. Will retry.") }
             _ = try server.check(response)

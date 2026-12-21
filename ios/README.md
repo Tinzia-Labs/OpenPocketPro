@@ -54,6 +54,8 @@ swiftc ios/Pocket/Protocol.swift ios/Pocket/Outbox.swift ios/Pocket/OriginalAudi
 "$fixtures/check" "$fixtures/"
 swiftc ios/Pocket/Protocol.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Pocket/Radio.swift ios/Tests/RadioState.swift -o "$fixtures/check-radio"
 "$fixtures/check-radio"
+swiftc ios/Pocket/Protocol.swift ios/Pocket/Outbox.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Pocket/Uploads.swift ios/Tests/UploadEvents.swift -o "$fixtures/check-events"
+"$fixtures/check-events"
 plutil -lint ios/Info.plist ios/OpenPocketPro.xcodeproj/project.pbxproj
 xcodebuild -project ios/OpenPocketPro.xcodeproj -scheme OpenPocketPro -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```

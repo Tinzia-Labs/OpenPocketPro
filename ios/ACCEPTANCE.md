@@ -79,6 +79,8 @@ The owner confirmed that both devices remained untouched after recording. **Unat
 
 At 07:04 Eastern all three new recordings were ready and the server held 17 files. The last iPhone report was still 01:12:43 with one pending, zero failures and last sync at 00:57:34. That report predates receipt by 4 minutes 50 seconds. It cannot establish whether the phone verified the receipt or cleared its local queue. The Mac ledger still showed nine receipts and last sync at 22:28:43 Eastern on December 19. Check the next fresh phone report for zero pending and confirm that the server still has a single copy before starting the next trial.
 
+The tested build can release its iOS background callback while the receipt status request is still running. This is one possible cause of stale status. The revised source allows up to three additional seconds after queue handling for that request to finish. Isolated checks cover absent, timely and late reports. The change still needs a phone test comparing the next gateway report with the server receipt before the app reopens.
+
 ## Physical test results and outstanding checks
 
 Use a dedicated phone gateway key and a different short, non-sensitive recording per case. Finish any backlog first. Record the end time, gateway, size, transfer time, queue depth, receipt match and server row count. Verify the phone's gateway heartbeat separately from processing status. Keep credentials, identifiers, audio and transcript contents out of this record.

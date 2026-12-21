@@ -41,7 +41,7 @@ The server deduplicates recordings by content. The initial library's newest entr
 
 The first size exactly matches the transfer interrupted on the Mac. The Mac ledger still had nine receipts, no later device contact and no upload since December 19. The recording API does not retain a gateway ID. Attribution rests on the isolated phone run, Mac ledger and server records. The later phone report was stale and lacked a device reading. The installed build could report zero before listing Pocket, so that reading alone cannot confirm an empty recorder or continuous background operation. No lock or minimize time was recorded for this run.
 
-The December 20 timeline showed 12 of 13 conversation summaries ready. One single-segment conversation from the new recordings failed with `ValueError`. The server waits for all conversation summaries before creating a digest. A sampled ready conversation from the new files had a summary and 17 timestamped, speaker-labeled parts. These are server API checks. Native playback and seeking remain to be verified.
+The December 20 timeline showed 12 of 13 conversation summaries ready. One single-segment conversation from the new recordings failed with `ValueError`. The server waits for all conversation summaries before creating a digest. A sampled ready conversation from the new files had a summary and 17 timestamped, speaker-labeled parts. These are server API checks. The owner subsequently confirmed native playback. Tap-to-seek still needs a physical check.
 
 The later Wi-Fi instructions and download percentage in `8b1e14a`, network retry and heartbeat changes in `b4d8369`, and unknown backlog and error reporting in `ab30fa9` were built separately. Swift tests passed for unknown counts, retained local uploads and route changes with cellular uploads both enabled and disabled. These changes still need installation and physical testing.
 
@@ -71,6 +71,14 @@ The owner dismissed the app card from the app switcher before making another rec
 
 The owner confirmed relaunch without tapping Sync Now. The iPhone reported Bluetooth contact at 00:57:28, and a single new 102,860-byte file arrived at 00:57:34, matching the phone's last sync to the second. The library reached 16 recordings. Both the owner and the gateway reported an empty queue. Automatic pickup on relaunch passed. Server processing is separate from receipt.
 
+### Minimized test
+
+The owner started with Clock in front and OpenPocketPro left in the app switcher. The baseline was 16 files. The iPhone reported one pending item over Bluetooth at 00:59:15 Eastern, then another Pocket contact at 01:12:36 with one still pending at 01:12:43. The server still held 16 recordings at 01:17:11. A single 66,850-byte file arrived at 01:17:33, 18 minutes 18 seconds after the first pending report. The Mac gateway's last sync remained December 19. At 01:20:05 the new file had a transcript, duration 16.74 seconds, and a summary in progress. The phone's most recent report still predated delivery. The delay measures time from the pending report to server receipt. It does not establish a typical iOS scheduling interval.
+
+The owner confirmed that both devices remained untouched after recording. **Unattended delivery succeeded once after minimizing.** The screen may have auto-locked. The time of any lock and the app's suspension state are unknown. This run cannot establish continuous background operation or delivery with the phone locked before recording.
+
+At 07:04 Eastern all three new recordings were ready and the server held 17 files. The last iPhone report was still 01:12:43 with one pending, zero failures and last sync at 00:57:34. That report predates receipt by 4 minutes 50 seconds. It cannot establish whether the phone verified the receipt or cleared its local queue. The Mac ledger still showed nine receipts and last sync at 22:28:43 Eastern on December 19. Check the next fresh phone report for zero pending and confirm that the server still has a single copy before starting the next trial.
+
 ## Physical test results and outstanding checks
 
 Use a dedicated phone gateway key and a different short, non-sensitive recording per case. Finish any backlog first. Record the end time, gateway, size, transfer time, queue depth, receipt match and server row count. Verify the phone's gateway heartbeat separately from processing status. Keep credentials, identifiers, audio and transcript contents out of this record.
@@ -78,12 +86,13 @@ Use a dedicated phone gateway key and a different short, non-sensitive recording
 | Scenario | Pass criteria | Result |
 | --- | --- | --- |
 | Pair and check health | Find the intended Pocket, authenticate, read battery, storage and file list. A rejected key leaves the saved pairing usable. | Discovery, authentication, listing, battery, storage and the phone gateway report passed. Deliberate key rejection pending. |
-| Foreground without Mac | With the Mac unable to connect, download over BLE. Verify new server entries, queue status, transcript, summary and audio seek from the phone. | Phone-only transfer and server processing verified as above. Fresh queue check, native playback and seeking pending. |
-| Minimized | Enable background sync, leave the app and let it suspend. Start and stop a fresh recording. Check the server before reopening the app. | Pending |
+| Foreground without Mac | With the Mac unable to connect, download over BLE. Verify new server entries, queue status, transcript, summary and audio seek from the phone. | Phone-only transfer and processing verified as above. Owner confirmed playback. Tap-to-seek pending. |
+| Minimized | Enable background sync, leave the app and let it suspend. Start and stop a fresh recording. Check the server before reopening the app. | Unattended server delivery confirmed in one run after 18 minutes 18 seconds. Phone acknowledgment and repeat with known screen state pending. |
 | Locked | Separately lock before discovery, during a download and during upload. Record what reached the server before unlock and what needed a foreground retry. | Phone locked before recording. One file arrived around reopening after more than ten minutes pending. Separate lock transitions during transfer still pending. |
 | Bluetooth interruption | Disable Bluetooth in Settings during transfer. Restore it and repeat by going out of range. Verify rediscovery, restart of the interrupted file from byte zero, one intact upload and no duplicate. | Pending |
 | Wi-Fi to cellular and back | With cellular uploads off, start a new upload on cellular and verify the queue waits for Wi-Fi. With cellular enabled, switch paths mid-upload both ways. Verify one receipt per file. | Pending |
 | Relaunch | Queue a complete download offline, force-quit and reopen. Repeat after reboot and first unlock. Restore internet and verify the same queued file drains once. | Pending |
+| Original audio export | On the updated build, use Download Original beside playback. Save to Files and share a single source, then choose each source of a merged conversation and compare each file's size and SHA-256 to its original. Test cancel, offline and expired sign-in. | Pending installation. Verify the new Home Screen icon at the same time. |
 | Offline library | Open a recent summary and transcript offline, reconnect and verify the timeline refreshes. Clearing library cache must preserve pending audio. | Pending |
 
 A server entry that appears only after reopening counts as recovery. Record that separately from background completion. A recording already on the server cannot establish gateway independence. Check [platform limits and additional manual cases](README.md#transfer-behavior) before evaluating delays. The free signing profile also requires periodic renewal through Xcode.

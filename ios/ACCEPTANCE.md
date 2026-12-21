@@ -45,6 +45,32 @@ The December 20 timeline showed 12 of 13 conversation summaries ready. One singl
 
 The later Wi-Fi instructions and download percentage in `8b1e14a`, network retry and heartbeat changes in `b4d8369`, and unknown backlog and error reporting in `ab30fa9` were built separately. Swift tests passed for unknown counts, retained local uploads and route changes with cellular uploads both enabled and disabled. These changes still need installation and physical testing.
 
+## December 21, 2026 · Locked test
+
+Times in this section are Eastern. The owner enabled Background sync, locked the unplugged phone before recording and confirmed it stayed locked through the short recording and initial observation. The debugger was detached. The Mac still had nine verified receipts and had not connected to Pocket since December 20.
+
+| Time | Evidence |
+| --- | --- |
+| 00:38:26 | The server held 14 recordings before the test. |
+| 00:40:07 | Last sync time in the phone report. An empty foreground check can also set this time. |
+| 00:41:15 | The phone reported Pocket contact. |
+| 00:41:44 | The phone reported Bluetooth, 95% Pocket battery, idle, one pending and zero upload failures. |
+| 00:47:44 | The report had not advanced. The library still held 14 recordings. |
+| 00:49 | Owner confirmed power and Wi-Fi. The exact time charging started is unknown. |
+| 00:51:52 | The phone reported new Pocket contact at 00:50:35 and an idle heartbeat at 00:51:47, still one pending, zero upload failures and the same last sync. No new server recording. |
+
+One pending item on this build can mean either a recording awaiting download or a staged upload. The idle status alone cannot distinguish a completed download from a failed download. No server receipt was observed in the ten minutes following the initial pending report. These observations cannot establish why the transfer waited.
+
+The server still showed 14 recordings at 00:53:44. At 00:53:51 it accepted one 97,670-byte recording lasting 24.444 seconds. The phone reported Pocket contact at 00:53:56 and last sync at 00:53:58. On opening the app, the owner saw zero downloads, zero uploads and “Disconnected”. The 00:54:15 report agreed on zero pending with no upload failures. The recording had a transcript. The exact unlock time was not measured, so this counts as recovery around reopening. Locked end-to-end delivery remains unproven.
+
+The app releases the Bluetooth link after a successful foreground pass. Commit `c5c2646` distinguishes this normal idle state from an unexpected disconnect. The Swift radio state test and Debug, Release and simulator builds passed. This change was not on the tested phone.
+
+### Force-quit test
+
+The owner dismissed the app card from the app switcher before making another recording. As of 00:57:15 Eastern the server had 15 recordings and the last phone report was at 00:55:49. This tests a new recording after a force-quit. It does not establish recovery of a previously staged upload or behavior when minimized.
+
+The owner confirmed relaunch without tapping Sync Now. The iPhone reported Bluetooth contact at 00:57:28, and a single new 102,860-byte file arrived at 00:57:34, matching the phone's last sync to the second. The library reached 16 recordings. Both the owner and the gateway reported an empty queue. Automatic pickup on relaunch passed. Server processing is separate from receipt.
+
 ## Physical test results and outstanding checks
 
 Use a dedicated phone gateway key and a different short, non-sensitive recording per case. Finish any backlog first. Record the end time, gateway, size, transfer time, queue depth, receipt match and server row count. Verify the phone's gateway heartbeat separately from processing status. Keep credentials, identifiers, audio and transcript contents out of this record.
@@ -54,7 +80,7 @@ Use a dedicated phone gateway key and a different short, non-sensitive recording
 | Pair and check health | Find the intended Pocket, authenticate, read battery, storage and file list. A rejected key leaves the saved pairing usable. | Discovery, authentication, listing, battery, storage and the phone gateway report passed. Deliberate key rejection pending. |
 | Foreground without Mac | With the Mac unable to connect, download over BLE. Verify new server entries, queue status, transcript, summary and audio seek from the phone. | Phone-only transfer and server processing verified as above. Fresh queue check, native playback and seeking pending. |
 | Minimized | Enable background sync, leave the app and let it suspend. Start and stop a fresh recording. Check the server before reopening the app. | Pending |
-| Locked | Separately lock before discovery, during a download and during upload. Record what reached the server before unlock and what needed a foreground retry. | Pending |
+| Locked | Separately lock before discovery, during a download and during upload. Record what reached the server before unlock and what needed a foreground retry. | Phone locked before recording. One file arrived around reopening after more than ten minutes pending. Separate lock transitions during transfer still pending. |
 | Bluetooth interruption | Disable Bluetooth in Settings during transfer. Restore it and repeat by going out of range. Verify rediscovery, restart of the interrupted file from byte zero, one intact upload and no duplicate. | Pending |
 | Wi-Fi to cellular and back | With cellular uploads off, start a new upload on cellular and verify the queue waits for Wi-Fi. With cellular enabled, switch paths mid-upload both ways. Verify one receipt per file. | Pending |
 | Relaunch | Queue a complete download offline, force-quit and reopen. Repeat after reboot and first unlock. Restore internet and verify the same queued file drains once. | Pending |

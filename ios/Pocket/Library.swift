@@ -112,7 +112,7 @@ struct RecentList: View {
                     try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
                     try AVAudioSession.sharedInstance().setActive(true)
                 #endif
-                let request = try server.request("/api/recordings/" + source + "/audio")
+                let request = try server.originalRequest(source)
                 let (temp, response) = try await Server.network.download(for: request)
                 guard ticket == generation else { return }
                 let h = try server.check(response)
@@ -338,6 +338,9 @@ struct Detail: View {
                         Label("Play original", systemImage: "play.circle.fill")
                     }.buttonStyle(.borderedProminent).disabled(offline)
                 }
+                #if os(iOS)
+                OriginalDownload(sources: sources, offline: offline)
+                #endif
             }.padding(.vertical, 4)
             Picker("View", selection: $transcript) {
                 Text("Summary").tag(false)

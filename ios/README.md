@@ -16,6 +16,8 @@ The app follows the web library's five sections ([DESIGN_SYSTEM.md](../docs/DESI
 
 Search uses `POST /api/search` with participant ID and inclusive dates. The app reads the API in [docs/API.md](../docs/API.md) and adds no server endpoints. `ios/Pocket/tokens.json` is a copy of `lab/static/tokens.json`. The test suite fails if they differ.
 
+In a conversation, tap **Download Original** beside **Play original** and choose a source if prompted. Select **Save to Files** or a share destination. For private comparisons choose **On My iPhone**. The export includes the entire source recording, which may cover other conversations. It uses the authenticated audio request and checks the original file hash before sharing. A network connection is required. Dismissing the sheet removes the temporary copy. Files saved elsewhere are under your control.
+
 ## Installation
 
 1. Install full [Xcode](https://apps.apple.com/us/app/xcode/id497799835) with iOS support. Open it and complete initial setup. No simulator runtime is required for a physical build. In Xcode Settings, sign in to Apple Accounts. Select your free Personal Team under Signing & Capabilities in the OpenPocketPro target. Use a unique bundle identifier if necessary and keep it stable across reinstalls.
@@ -48,7 +50,7 @@ From the repository root with lab dependencies installed, run the following agai
 ```sh
 fixtures=$(mktemp -d)
 POCKET_TEST_RESPONSES="$fixtures" python3 -m lab.smoke
-swiftc ios/Pocket/Protocol.swift ios/Pocket/Outbox.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Tests/main.swift -o "$fixtures/check"
+swiftc ios/Pocket/Protocol.swift ios/Pocket/Outbox.swift ios/Pocket/OriginalAudio.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Tests/main.swift -o "$fixtures/check"
 "$fixtures/check" "$fixtures/"
 swiftc ios/Pocket/Protocol.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Pocket/Radio.swift ios/Tests/RadioState.swift -o "$fixtures/check-radio"
 "$fixtures/check-radio"

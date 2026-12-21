@@ -61,6 +61,14 @@ reject { try Server("http://example.test") }
 reject { try Server("https://user@example.test") }
 reject { try Server("https://example.test/private") }
 let origin = try Server("https://example.test/")
+reject { try origin.originalRequest("../session") }
+let exportMP3 = try Server.exportName("../Pocket-01.mp3", mime: "audio/mpeg", id: ble.sha)
+let exportImported = try Server.exportName("Recording.mp3", mime: "audio/mp4", id: ble.sha)
+let exportFallback = try Server.exportName(".hidden.mp3", mime: "audio/mpeg", id: ble.sha)
+precondition(exportMP3 == "Pocket-01.mp3" && exportImported == "Recording.m4a")
+precondition(exportFallback == "Pocket-" + String(ble.sha.prefix(12)) + ".mp3")
+reject { try Server.exportName("x.mp3", mime: "text/html", id: ble.sha) }
+print("PASS · original export rejects invalid paths and formats and preserves the source extension")
 precondition(origin.url.absoluteString == "https://example.test")
 print("PASS · BLE framing, counts, keys, block repeats, Wi-Fi trailer, integrity, durable receipts, origins")
 if CommandLine.arguments.count > 1 {

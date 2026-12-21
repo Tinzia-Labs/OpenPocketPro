@@ -1,6 +1,6 @@
 # OpenPocketPro for iPhone
 
-Experimental SwiftUI client for iOS 17+. Hardware acceptance is pending. Leave the Mac gateway installed until the phone passes the checks below.
+Experimental SwiftUI client for iOS 17+. A physical iPhone transferred new recordings to the live server while unplugged and the Mac gateway had no Pocket connection. Keep the Mac gateway available as a fallback until background and interruption testing is complete. See the [acceptance record](ACCEPTANCE.md).
 
 ## Sections
 

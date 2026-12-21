@@ -2,19 +2,48 @@
 
 ## December 20, 2026
 
-**Keep the Mac gateway available.** No independent phone upload has been verified. Hardware results require a new recording with the Mac gateway out of Bluetooth range and the Xcode debugger detached.
+**Phone-only transfer passed for the observed backlog.** The unplugged iPhone continued a manually started Bluetooth sync while the Mac gateway was unable to connect to Pocket. The live server gained four recordings. Keep the Mac gateway available as a fallback until locked, minimized, reconnect and network handoff tests pass.
 
 | Check | Observed outcome |
 | --- | --- |
 | Build | Xcode 27.3. Unsigned device Debug and Release and simulator builds passed. No simulator runtime test. |
 | Signing | Xcode completed the signed arm64 Debug build at 02:44 Central using the Personal Team. The profile expires December 27 at 01:48 Central. The built app declares `bluetooth-central`. A separate command-line signature check returned `CSSMERR_TP_NOT_TRUSTED`. |
 | Physical installation | Passed on the USB iPhone running iOS 27.2.1. After the owner enabled Developer Mode and restarted, Xcode prepared the phone and reported “Successfully installed” for the signed app. |
-| First launch and server connection | Passed by owner report. After iOS refused the initial launch, the owner trusted the Personal Team certificate, opened the installed app and confirmed a server connection. The live health check also passed. This does not establish a phone gateway heartbeat or recording transfer. |
+| First launch and server connection | Passed by owner report. After iOS refused the initial launch, the owner trusted the Personal Team certificate, opened the installed app and confirmed a server connection. The live health check also passed. The phone gateway was subsequently confirmed in the authenticated server report. |
 | Discovery retest | The original scan gave no feedback with Bluetooth permission enabled. Xcode installed and launched the revised scan screen on the iPhone 15 Pro Max. The debugger was detached. Swift name-matching checks and all three build configurations passed. The owner reported pairing and a Pocket Wi-Fi join prompt after tapping Sync Now. Reaching that prompt requires successful accessory authentication and a nonempty recording list. The prompt alone does not confirm file transfer. |
-| Mac cross-check | At 11:40 Central the Mac ledger still showed its last verified upload at 21:28 on December 19. The Mac received 22,841,248 of 72,000,762 announced bytes before disconnection. Retries reported Bluetooth off. No receipt for this transfer appeared on the Mac. A phone receipt or a new server entry still needs verification. |
+| Mac cross-check | At 11:40 Central the Mac ledger still showed its last verified upload at 21:28 on December 19. The Mac received 22,841,248 of 72,000,762 announced bytes before disconnection. Retries reported Bluetooth off. No receipt for this transfer appeared on the Mac. A fresh read at 11:59 confirmed the same Mac receipt time and no later Mac downloads completed. |
 | Recovery on disk | Swift tests passed with synthetic audio and the app's file store. Interrupted staging before audio leaves the item eligible for download. Complete staged audio returns to the queue once across repeated loads. Corruption and a bad receipt retain the file. A matching receipt persists before cleanup. |
 | Local integration | Swift decoded responses from the lab smoke suite and tested BLE framing, Wi-Fi framing, encrypted cache and transcript seeks. The in-process API test used a temporary database, mock inference and a stand-in password verifier. It did not test production credentials or a physical radio. |
 | Live server | Health and authenticated system, timeline, conversation, people, voices, organizer, preferences and processing reads succeeded in the browser. The sampled conversation had 20 segments from one file. Before installation the Mac gateway was running and no phone gateway was reporting. The active Bluetooth gateway reported zero pending and a last error of OSError. Seven of ten recordings were ready. Two transcription jobs reported HTTP 500 and one recording summary reported ValueError. A separate conversation summary returned to ValueError after a retry. These failures predate phone testing. |
+
+## Live iPhone observations
+
+The owner reported the app open with its download bar advancing. The phone ran build `2a3e35e` with the debugger detached. The owner unplugged the phone while downloading. The Mac USB inventory went from one iPhone at 12:05 to none at 12:05:39. The Mac gateway remained online but reported no new Pocket contact after 11:28:31. Only the active phone gateway had fresh device readings. Times are Central. Pending includes recordings still on Pocket and completed downloads awaiting a verified server receipt.
+
+| Observed | Phone report | Pending | Last sync | Upload failures | Library count |
+| --- | --- | ---: | --- | ---: | ---: |
+| 11:59:07 | Running over Bluetooth, 96% battery, 244 of 59,634 MB used | 8 | 11:58:53 | 0 | 10 |
+| 11:59:42 | Running over Bluetooth | 6 | 11:59:17 | 0 | 10 |
+| 12:06:12 | Unplugged, Bluetooth report updated at 12:05:44 | 6 | 11:59:17 | 0 | 10 |
+| 12:08:17 | Running over Bluetooth | 4 | 12:07:25 | 0 | 10 |
+| 12:14:29 | Running over Bluetooth, owner also saw three remaining | 3 | 12:12:46 | 0 | 10 |
+| 12:20:44 | Running over Bluetooth | 3 | 12:12:46 | 0 | 10 |
+| 23:34:34 | Last report at 16:23:44, no current Pocket reading | 0 | 16:23:43 | 0 | 14 |
+
+The server deduplicates recordings by content. The initial library's newest entry was from December 19. The falling pending count with unchanged library size was consistent with receipts for existing files. After the gap in live observation, authenticated recording details confirmed four distinct new filenames and server creation times.
+
+| Received (Central) | Bytes | Server outcome | Timed segments | With speaker IDs |
+| --- | ---: | --- | ---: | ---: |
+| 12:31:22 | 72,000,762 | Transcript and recording summary ready | 524 | 522 |
+| 12:45:07 | 55,800,188 | Transcript and recording summary ready | 613 | 607 |
+| 12:45:07 | 4,066 | Uploaded, transcription returned HTTP 500 after four attempts | 0 | 0 |
+| 14:05:01 | 5,524,312 | Transcript and recording summary ready | 169 | 164 |
+
+The first size exactly matches the transfer interrupted on the Mac. The Mac ledger still had nine receipts, no later device contact and no upload since December 19. The recording API does not retain a gateway ID. Attribution rests on the isolated phone run, Mac ledger and server records. The later phone report was stale and lacked a device reading. The installed build could report zero before listing Pocket, so that reading alone cannot confirm an empty recorder or continuous background operation. No lock or minimize time was recorded for this run.
+
+The December 20 timeline showed 12 of 13 conversation summaries ready. One single-segment conversation from the new recordings failed with `ValueError`. The server waits for all conversation summaries before creating a digest. A sampled ready conversation from the new files had a summary and 17 timestamped, speaker-labeled parts. These are server API checks. Native playback and seeking remain to be verified.
+
+The later Wi-Fi instructions and download percentage in `8b1e14a`, network retry and heartbeat changes in `b4d8369`, and unknown backlog and error reporting in `ab30fa9` were built separately. Swift tests passed for unknown counts, retained local uploads and route changes with cellular uploads both enabled and disabled. These changes still need installation and physical testing.
 
 ## Physical test results and outstanding checks
 
@@ -22,8 +51,8 @@ Use a dedicated phone gateway key and a different short, non-sensitive recording
 
 | Scenario | Pass criteria | Result |
 | --- | --- | --- |
-| Pair and check health | Find the intended Pocket, authenticate, read battery, storage and file list. A rejected key leaves the saved pairing usable. | Discovery, authentication and listing passed by owner report and the verified code path. Battery, storage and rejection test pending. |
-| Foreground without Mac | With only Pocket and iPhone in range, download a new file over BLE. Verify one matching server receipt, an empty queue, transcript, summary and audio seek from the phone. | Pending |
+| Pair and check health | Find the intended Pocket, authenticate, read battery, storage and file list. A rejected key leaves the saved pairing usable. | Discovery, authentication, listing, battery, storage and the phone gateway report passed. Deliberate key rejection pending. |
+| Foreground without Mac | With the Mac unable to connect, download over BLE. Verify new server entries, queue status, transcript, summary and audio seek from the phone. | Phone-only transfer and server processing verified as above. Fresh queue check, native playback and seeking pending. |
 | Minimized | Enable background sync, leave the app and let it suspend. Start and stop a fresh recording. Check the server before reopening the app. | Pending |
 | Locked | Separately lock before discovery, during a download and during upload. Record what reached the server before unlock and what needed a foreground retry. | Pending |
 | Bluetooth interruption | Disable Bluetooth in Settings during transfer. Restore it and repeat by going out of range. Verify rediscovery, restart of the interrupted file from byte zero, one intact upload and no duplicate. | Pending |

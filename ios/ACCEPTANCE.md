@@ -94,7 +94,13 @@ Use a dedicated phone gateway key and a different short, non-sensitive recording
 | Bluetooth interruption | Disable Bluetooth in Settings during transfer. Restore it and repeat by going out of range. Verify rediscovery, restart of the interrupted file from byte zero, one intact upload and no duplicate. | Pending |
 | Wi-Fi to cellular and back | With cellular uploads off, start a new upload on cellular and verify the queue waits for Wi-Fi. With cellular enabled, switch paths mid-upload both ways. Verify one receipt per file. | Pending |
 | Relaunch | Queue a complete download offline, force-quit and reopen. Repeat after reboot and first unlock. Restore internet and verify the same queued file drains once. | Pending |
-| Original audio export | On the updated build, use Download Original beside playback. Save to Files and share a single source, then choose each source of a merged conversation and compare each file's size and SHA-256 to its original. Test cancel, offline and expired sign-in. | Pending installation. Verify the new Home Screen icon at the same time. |
+| Original audio export | On the updated build, use Download Original beside playback. Save to Files and share a single source, then choose each source of a merged conversation and compare each file's size and SHA-256 to its original. Test cancel, offline and expired sign-in. | Installed in build 3. Owner confirmed the Home Screen icon. Files and share-sheet checks pending. |
 | Offline library | Open a recent summary and transcript offline, reconnect and verify the timeline refreshes. Clearing library cache must preserve pending audio. | Pending |
 
 A server entry that appears only after reopening counts as recovery. Record that separately from background completion. A recording already on the server cannot establish gateway independence. Check [platform limits and additional manual cases](README.md#transfer-behavior) before evaluating delays. The free signing profile also requires periodic renewal through Xcode.
+
+## December 21 · Build 3
+
+Xcode built the signed arm64 app on the MacBook. The compiled bundle identified build 3 with the AppIcon asset and contained both Download Original and AI Providers. Xcode reported OpenPocketPro running on the physical iPhone. The owner verified the five waveform bars inside the mint pocket on the Home Screen. The debugger was detached. The previous overnight test used a different build.
+
+The installed export needs a Files and share-sheet check, including a conversation with multiple originals. The installed provider page requires the matching server API. At 07:37 Eastern the live health check succeeded, but the provider route and new PWA PNG returned 404. The local web test used a disposable account. Keep deployment, registration and live synthetic inference as separate checks.

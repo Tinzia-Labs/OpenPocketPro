@@ -208,6 +208,7 @@ async function refresh() {
     return
   }
   const hash=location.hash.slice(1)
+  if(hash==="providers")return providersPage(seq)
   if (!hash || hash==='today') return today(seq)
   if (hash==='tasks' || hash==='memory') return organizerPage(seq,hash==='tasks'?'task':'memory')
   if (hash==='jobs'||hash==='models') return dashboard(seq)
@@ -651,6 +652,7 @@ async function chapter(id,seq) {
   playlist=[]
   const controls=$('chapter-actions')
   controls.replaceChildren()
+  controls.append(button("Analyze with AI provider",()=>reviewAnalysis(id)))
   const split=button('Split conversation',()=>{
     $('words').classList.toggle('editing')
     split.textContent=$('words').classList.contains('editing')?'Cancel split':'Split conversation'

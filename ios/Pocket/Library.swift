@@ -426,6 +426,7 @@ struct Detail: View {
                 Button("Merge into the previous conversation") { change = .merge(previous) }
             }
             NavigationLink("Correct speakers") { VoiceList(scope: .recordings(item.sources.map(\.recording))) }
+            NavigationLink("Analyze with AI provider") { AnalysisReview(source: item.id) }
             Button("Regenerate summary") { Task { await summarize() } }
             Button("Regenerate transcript") { change = .transcript }
         }.row().disabled(offline || saving)

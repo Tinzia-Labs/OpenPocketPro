@@ -2,7 +2,7 @@
 
 A single-owner phone library for Pocket recordings. See the [native iPhone beta](ios/README.md) for direct synchronization and the SwiftUI client.
 
-The Mac handles Bluetooth and Wi-Fi,
+The native iPhone client or the Mac handles Bluetooth and Wi-Fi,
 Tuna stores audio and queues work, and private OpenAI-compatible endpoints on a
 GPU host handle transcription and summaries. The phone can also import files.
 
@@ -11,6 +11,8 @@ at `2d2094e6f50d11d3be8ec59ca802e38f4fefe9aa`, imported without GitHub automatio
 See the [MIT license](LICENSE), [original manual](UPSTREAM.md) and [protocol](PROTOCOL.md).
 The upstream `pocket-libre web` app is unauthenticated. Keep it on localhost.
 The lab app below runs separately.
+
+[AI Providers](docs/CHATGPT_SUMMARIES.md) keeps automatic processing local and supports optional, explicitly approved ChatGPT plan requests for manual analyses.
 
 ## Tuna server
 

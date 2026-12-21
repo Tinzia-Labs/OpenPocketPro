@@ -183,3 +183,11 @@ code{display:block;background:var(--lift);border-radius:12px;padding:14px;user-s
 #timezone{font-size:12px}
 @media(max-width:480px){#journal-modes button{font-size:12px}}
 @media(max-width:365px){#journal-modes button{font-size:11px}}
+
+#preferences fieldset.stack { border: 0; padding: 0; min-width: 0; }
+#preferences .panel label { display: block; margin: 12px 0; }
+#preferences .panel input[type=checkbox] { width: auto; }
+#preferences code, .analysis-result { overflow-wrap: anywhere; white-space: pre-wrap; font: inherit; }
+.analysis-review { width: min(42rem, 94vw); max-height: 85dvh; overflow: auto; }
+.analysis-review textarea { width: 100%; min-height: 5rem; }
+.analysis-review .row { justify-content: space-between; }

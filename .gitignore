@@ -26,3 +26,5 @@ data/
 *_transcript.txt
 *_summary.md
 .downloads.json
+
+.venv-chatgpt/

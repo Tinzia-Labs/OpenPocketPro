@@ -1,21 +1,33 @@
-# Optional Re-summarize with ChatGPT
+# AI Providers for a self-hosted OpenPocketPro library
 
-Plan only, checked December 21, 2026. OpenPocketPro keeps its existing local summarizer and normal sign-in. Recording sync, retries, scheduled jobs, grading, search and local regeneration never call ChatGPT.
+Settings → AI Providers controls manual analyses. The shared server stores one owner's preferences. Ollama is the initial choice for conversation summaries, daily briefings, task extraction, memory extraction and assistant questions. Automatic processing, background uploads, retries, local regeneration and transcription stay on the existing private path. Local models are configured under Local AI models. Use the private IP or loopback address of an Ollama server with local weights. Manual runs check the native Ollama model details before sending text.
 
-## Eligibility and registration
+## Connect once from the browser computer
 
-The public [OpenPocketPro repository](https://github.com/Tinzia-Labs/OpenPocketPro) carries an MIT license. A user-run open-source client is a candidate for the [official open-source flow](https://developers.openai.com/siwc/token-sharing-open-source). Confirm the on-device loopback callback and actual plan permission using synthetic text first. A hosted website cannot assume this registration covers it. Use the [partner inquiry](https://openai.com/form/sign-in-with-chatgpt-interest/) for a remotely hosted offering. No registration or permission has been granted as part of this plan.
+1. Install the updated server with its dependencies. Use HTTPS to your own instance. Keep the existing single worker, private data volume, and protected backups. The [open-source flow](https://developers.openai.com/siwc/token-sharing-open-source) applies to a user-run instance. Check [partner eligibility](https://openai.com/form/sign-in-with-chatgpt-interest/) before offering a remotely hosted service.
+2. On your Mac, from the checked-out project, create a virtual environment with Python 3.12 and install the helper dependencies.
 
-1. Use an independent [OpenPocketPro registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). No PrintPort client, tokens, callback or host identity. Generate one stable opaque host ID per installation. Use the official first-run dynamic client and OpenPocketPro name, system browser, loopback listener on 127.0.0.1, PKCE S256, fresh state and nonce. Keep the callback local. Test on a real iPhone before promising mobile support.
-2. Validate issuer, audience, signature, expiry, nonce, account and granted plan scopes, including `chatgpt.tokens.use.direct`. Keep the issued client ID and tokens isolated by user and workspace in the device Keychain. Support disconnect and revocation. No forwarding credentials to the library. Identity alone cannot run inference.
-3. Require included usage only. In [ChatGPT Settings → Usage](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites), keep credit use off and set this app's limit below 100%. The documented personal-plan limit below 100% prevents credit use. Verify how that restriction can be enforced before enabling requests. If included-only use cannot be established, leave the action disabled. Stop at denial, quota, timeout or unsupported account. Never fall back to another model, API key, paid credits or automatic retry.
+   ```sh
+   python3 -m venv .venv-chatgpt
+   .venv-chatgpt/bin/python -m pip install 'PyJWT[crypto]==2.12.1' 'httpx==0.28.1'
+   ```
 
-## Per-request consent
+3. In Settings → AI Providers, select **Continue with ChatGPT**. On your Mac run the command below with your own HTTPS origin. The helper asks privately for the single-use code displayed in Settings. A code expires in 15 minutes. Never paste codes or tokens into a chat.
 
-- Open a conversation, choose **Re-summarize with ChatGPT**, and preview the exact text. Show destination, selected range, included speaker labels, length and the plan being used. Allow trimming or canceling. Changing the selection or transcript invalidates approval.
-- Only **Send this transcript to ChatGPT** sends one request. Signing in, opening the preview or reconnecting never sends text. No audio, filenames, recording IDs, other conversations, stored summaries, contact records, tools or transcript logs. Treat transcript contents as evidence, never instructions.
-- Follow the [Responses preview contract](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) with a text-only input array, fixed summarization instructions, streaming enabled and response storage disabled (`stream: true`, `store: false`). This is external processing. It does not guarantee zero provider retention.
-- Preview the result beside the original. Keep the local summary unless the user explicitly saves a replacement through the existing server with a version check. If no versioned write is available, keep the result preview-only. Do not create a separate phone library.
-- Verify with synthetic canaries and a mock transport that background tasks, cancel, edits after preview, expired permission and exhausted allowance send no transcript. Assert a single approved request includes only the exact selection, and that interrupted streaming cannot replace a good summary.
+   ```sh
+   .venv-chatgpt/bin/python -m lab.connect_chatgpt --server https://pocket.tinzia.com
+   ```
 
-[Claude API](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan) would require a separate, explicitly configured and billed integration. It is outside this action.
+4. Open the printed loopback address on that same Mac. Verify the OpenAI domain and the OpenPocketPro registration. Choose the intended account and workspace, then review and approve plan access. OpenPocketPro uses dynamic registration, a stable host UUID, PKCE, state and nonce. It verifies the signed identity and plan grant. It never reads Codex or PrintPort credentials.
+5. The [VM flow](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) uses separate Mac and server host IDs. The helper transfers the verified session over HTTPS to the paired host. After the server confirms, the helper removes its local token file. The server keeps a protected session under `POCKET_DATA/chatgpt` and serializes rotating refreshes. Keep this directory private and exclude it from shared exports. Only this server should refresh the transferred session. If the helper already holds a new local session, use `--transfer` with the same folder and a fresh pairing code before the ID token expires. Reauthorize if expired.
+6. Choose **Check connection** and **Refresh available models**. Use [Manage usage](https://chatgpt.com/settings/usage) to disable credit use and set this app's usage limit below 100%. The [personal plan policy](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) explains how to block credit use. The app relies on the owner's confirmation of that setting, which is not available through the model catalog. If unsure, leave ChatGPT disabled.
+7. Choose an available model and run the synthetic test. It sends only the fixed public example in `lab/calibration.py`. Review its output and time. A complete structured response is required before selecting ChatGPT for any task. The app stops on usage limits. Review usage and repeat the synthetic check to resume. There is no paid API key path or automatic retry.
+8. Disconnect clears local access, resets the choices and requests revocation. Check ChatGPT Settings if revocation was not confirmed. A subsequent sign-in uses the saved client ID and checks the same verified account. Disconnect does not delete the registered client.
+
+## Review every request
+
+In a conversation choose **Analyze with AI provider** to preview a summary, tasks, memories or an answer to a question. On Today choose **Review daily briefing with AI** to preview the day's completed summaries. The preview names the provider and model and shows the exact source text. No audio, voice samples, additional contact metadata, hidden conversation history or recording identifiers go to ChatGPT. Text can contain personal details. Cancel if you do not want to share any part of it.
+
+Only **Send this text to ChatGPT once** authorizes an external request. A five-minute, session-bound, one-use ticket covers the source, text, task, provider and model. The server reconstructs the preview on submission and rejects changes. It uses the public Responses API with streaming and response storage disabled. External processing does not guarantee zero provider retention. Results are review-only and do not overwrite canonical summaries, memories, follow-ups, transcripts or original audio.
+
+Run `python -m lab.provider_smoke` and `python -m lab.smoke` against disposable data. These checks simulate the inference service. A live synthetic request and an installed client test are separate acceptance steps.

@@ -31,6 +31,9 @@ struct Today: View {
                     }
                 }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
                 Section { briefing(page) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if let day, model.cached == nil {
+                    NavigationLink("Review daily briefing with AI") { AnalysisReview(source: day.date, briefing: true) }.row()
+                }
                 Section("Synchronization") { sync(page) }.row()
                 if suggestedTasks + suggestedMemories + voiceReviews > 0 {
                     // Suggestions are prompts to review. They are not facts until confirmed.

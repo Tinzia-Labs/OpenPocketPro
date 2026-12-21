@@ -243,6 +243,7 @@ struct SettingsScreen: View {
     }
     @ViewBuilder var processing: some View {
         Section("Processing & AI") {
+            if model.isSignedIn { NavigationLink("AI Providers") { AIProviders() } }
             LabeledContent("Worker", value: model.info?.worker?.capitalized ?? "Unreported")
             LabeledContent("Speech model", value: model.board?.models?.stt ?? "Unreported")
             LabeledContent("Summary model", value: model.board?.models?.llm ?? "Unreported")

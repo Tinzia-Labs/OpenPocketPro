@@ -132,6 +132,7 @@ async function today(seq) {
     journalMode=detail?'Daily memories':'Conversations';$('search').value=''; $('journal-date').value=detail?day:''; offset=0; go('journal')
   })
   hero.append(action)
+  if(current?.digest?.length)hero.append(button('Review daily briefing with AI',()=>reviewAnalysis(day,true)))
   root.append(hero)
   const tasks=d.items.filter(i=>i.kind==='task')
   const open=tasks.filter(i=>['accepted','waiting'].includes(i.state))
@@ -293,7 +294,7 @@ async function settingsPage(seq,hash) {
   if(data)showStatus(data)
   const sections=[
     ['devices','Pocket & gateways','device'],['connect','Connection setup','sync'],['sync','Sync preferences','sync'],
-    ['health','Health & troubleshooting','check'],['models','AI models','star'],['jobs','Processing queue & history','tasks'],
+    ['health','Health & troubleshooting','check'],['providers','AI Providers','star'],['models','Local AI models','star'],['jobs','Processing queue & history','tasks'],
     ['studio','Processing Studio','wave'],['appearance','Appearance','today'],['account','Account & security','people'],
     ['privacy','Privacy & retention','settings']]
   if(hash==='settings'){
@@ -301,7 +302,7 @@ async function settingsPage(seq,hash) {
     const group=el('div',null,'stack')
     for(const [path,label,symbol] of sections)group.append(tile(label,null,symbol,()=>go(path)))
     root.append(group)
-    contextPanel('Your library',tile('Private processing','Recordings and AI stay in your lab.','device',()=>go('privacy')))
+    contextPanel('Your library',tile('Private processing','Automatic processing stays in your lab.','device',()=>go('privacy')))
     return
   }
   root.replaceChildren(more('‹ Settings','settings'),el('h1',sections.find(r=>r[0]===hash)?.[1]||'Settings'))
@@ -315,7 +316,7 @@ async function settingsPage(seq,hash) {
     const draw=()=>pills(choices,['System','Light','Dark'],({light:'Light',dark:'Dark',system:'System'})[document.documentElement.dataset.theme||'system'],select)
     draw();root.append(choices)
   }
-  if(hash==='privacy')root.append(infoRow('AI processing','Self-hosted'),infoRow('Original recordings',system.recordings+' retained · '+(system.audio_bytes/1048576).toFixed(1)+' MB'),
+  if(hash==='privacy')root.append(infoRow('Automatic AI processing','Self-hosted'),infoRow('Original recordings',system.recordings+' retained · '+(system.audio_bytes/1048576).toFixed(1)+' MB'),
     infoRow('Automatic deletion','Off'),infoRow('Search index','Private SQLite'),
     el('p','Voice profiles and requested translations stay on the server. Dismissing a suggestion hides it from search. Its source recording and transcript remain available.'),
     more('Manage credentials','account'))

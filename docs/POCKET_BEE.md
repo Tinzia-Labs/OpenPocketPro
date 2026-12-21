@@ -62,3 +62,17 @@ The public fixture in the runner covers a corrected unit, protocol versions, a p
 ```
 
 Manual calibration score for this example is 6/6 expected factual points, 0/2 missed actions, zero inventions and zero contradictions. Six points count the facts above and action details are graded separately. The corrected unit is GiB. Approving the switch, asserting a successful restore, or applying Tuesday's deadline to both tasks would each change a follow-up.
+
+## Timing and usefulness
+
+Use one frozen input per window. Record the model ID, digest where available, wall-clock seconds from request to complete response, load time if reported, and whether the model was already warm. Keep download time and transcription time separate. Compare Bee end-to-end time only if the recording stop and final summary times are observable. Otherwise record N/A. Score usefulness blind before revealing the model.
+
+| Rating | What the reviewer can do with the result |
+| --- | --- |
+| 5 | Act on it immediately with every relevant task, owner and deadline supported |
+| 4 | Act after minor wording edits |
+| 3 | Recover the main point but recheck details in the source |
+| 2 | Reconstruct a missed or materially wrong commitment |
+| 1 | Discard it because a fabricated or contradictory instruction would mislead someone |
+
+The Mac helper can benchmark the single public fixture before transferring its session to the server. Run `python3 scripts/compare_chatgpt_synthetic.py` to list models and add `--model SLUG --credits-off` only after verifying the usage settings. This runner accepts no recording, transcript path or free-text input. Never run it against a server-owned session. An input fingerprint must match the Qwen runs before comparing the results.

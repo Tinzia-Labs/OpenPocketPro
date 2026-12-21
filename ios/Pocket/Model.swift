@@ -75,6 +75,7 @@ enum Tab: Int, CaseIterable, Identifiable {
     private var inBackground = false
     private var started = false
     private var lastPass = Date.distantPast
+    private var syncFailed = false
     private var uploadRoute: UploadRoute?
     private var refreshing = false
     private var refreshAgain = false
@@ -261,6 +262,7 @@ enum Tab: Int, CaseIterable, Identifiable {
         if selectedScope != target.scope || !user.isEmpty {
             resetLibraryViews()
             processing = .untested
+            syncFailed = false
             remaining = nil
         }
         server = target
@@ -367,10 +369,12 @@ enum Tab: Int, CaseIterable, Identifiable {
             credential = nil
             return
         }
+        let failure = queue.warning != nil ? "UploadPending" : syncFailed ? "PocketSyncFailed" : nil
         var fields: [String: Any] = [
-            "status": queue.warning != nil ? "error" : busy ? "running" : "idle",
-            "pending": queue.ledger.pending.count + (remaining ?? 0), "failures": queue.failures,
+            "status": failure != nil ? "error" : busy ? "running" : "idle",
+            "failures": queue.failures,
         ]
+        fields["pending"] = queue.ledger.reportedPending(downloads: remaining)
         fields["device_seen"] = radio.seen?.timeIntervalSince1970
         fields["battery"] = radio.battery
         fields["last_sync"] = queue.ledger.last?.timeIntervalSince1970
@@ -380,7 +384,7 @@ enum Tab: Int, CaseIterable, Identifiable {
         fields["used_mb"] = radio.usedMB
         fields["total_mb"] = radio.totalMB
         fields["preference"] = method == .ble ? "bluetooth" : "auto"
-        if queue.warning != nil { fields["last_error"] = "UploadPending" }
+        fields["last_error"] = failure
         do {
             let ack = try await server.get(GatewayAck.self, "/api/gateway/status", post: fields, gateway: true)
             credential = true
@@ -407,6 +411,7 @@ enum Tab: Int, CaseIterable, Identifiable {
     func sync(checkOnly: Bool = false, automatic: Bool = false) async {
         guard !busy else { return }
         busy = true
+        syncFailed = false
         lastPass = Date()
         var finished = false
         defer {
@@ -499,7 +504,11 @@ enum Tab: Int, CaseIterable, Identifiable {
                     try await Task.sleep(for: .seconds(2))
                 }
             }
-        } catch { status = explain(error) }
+        } catch {
+            // An active recording is a normal wait for the stop event.
+            syncFailed = !radio.recording && (radio.state == nil || radio.state == "0")
+            status = explain(error)
+        }
         await queue.drain()
     }
     var freeBytes: Int64 {

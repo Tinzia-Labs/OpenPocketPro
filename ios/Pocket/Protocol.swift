@@ -106,6 +106,11 @@ struct Ledger: Codable {
     var pending = [Pending]()
     var sent = Set<String>()
     var last: Date?
+    // Before Pocket answers, we know the local queue but cannot assert an empty recorder backlog.
+    func reportedPending(downloads: Int?) -> Int? {
+        if let downloads { return downloads + pending.count }
+        return pending.isEmpty ? nil : pending.count
+    }
     func needs(_ key: String) -> Bool { !sent.contains(key) && !pending.contains { $0.fingerprint == key } }
     mutating func confirm(file: String, returned: String) throws {
         guard let index = pending.firstIndex(where: { $0.file == file }), pending[index].hash == returned

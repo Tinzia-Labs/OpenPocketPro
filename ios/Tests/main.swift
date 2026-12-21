@@ -43,8 +43,13 @@ reject { try Wire.verify(ble, expected: 4096, raw: 4096, seconds: 1, wifi: true)
 reject { try Wire.verify(ble + Data(count: 10), expected: 4096, raw: 4096, seconds: 1, wifi: true) }
 reject { try Wire.verify(ble, expected: 4096, raw: 4096, seconds: 120, wifi: false) }
 var queue = Ledger()
+precondition(queue.reportedPending(downloads: nil) == nil)
+precondition(queue.reportedPending(downloads: 0) == 0)
 let clip = clips[0]
 queue.pending.append(Pending(file: clip.filename, fingerprint: clip.identity, hash: ble.sha))
+precondition(queue.reportedPending(downloads: nil) == 1)
+precondition(queue.reportedPending(downloads: 3) == 4)
+print("PASS · unlisted Pocket backlog stays unknown and local uploads remain visible")
 let bytes = try JSONEncoder().encode(queue)
 var restored = try JSONDecoder().decode(Ledger.self, from: bytes)
 precondition(!restored.needs(clip.identity))

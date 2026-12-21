@@ -4,6 +4,6 @@
   <g stroke="#101c32" stroke-linecap="round" fill="none">
     <path stroke-width="3.6" d="M24 31H72"/>
     <path stroke-width="2.6" stroke-dasharray="4 5" d="M24 39V53C24 61 28 64 37 68L48 73L59 68C68 64 72 61 72 53V39"/>
-    <path stroke-width="4.6" d="M50 48H64M57 41V55"/>
+    <path stroke-width="4.6" d="M33.6 47.5V51M40.8 44V54.5M48 40.8V57.7M55.2 44V54.5M62.4 47.5V51"/>
   </g>
 </svg>

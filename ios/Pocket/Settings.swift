@@ -21,7 +21,7 @@ struct Dashboard: View {
             Section {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        Image(systemName: "waveform").font(.largeTitle).foregroundStyle(Pal.accent)
+                        Image("PocketMark").resizable().frame(width: 48, height: 48).accessibilityHidden(true)
                         VStack(alignment: .leading) {
                             Text(radio.name).font(.headline)
                             Text(radio.connectionLabel)

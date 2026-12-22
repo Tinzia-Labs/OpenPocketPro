@@ -139,3 +139,8 @@ The owner name error matters even with a low word error rate. Action counts
 measure the action array before organizer review. These are single-run synthetic
 measurements. Real Bee text, aligned intervals, reviewed speech, and confirmed
 speaker labels are still required for a matched comparison.
+
+The post-deployment repeat on `25867db` measured 1.576 seconds of
+transcription time and 35.118 seconds after VAD on the same synthetic audio.
+The word error rate, speaker results, action coverage, owner spelling issue
+and five supported facts were unchanged. Latencies vary with concurrent work.

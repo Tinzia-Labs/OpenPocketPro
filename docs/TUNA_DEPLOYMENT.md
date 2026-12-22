@@ -12,7 +12,7 @@ managed by Docker Compose.
 | Local health check | `http://127.0.0.1:8266/healthz` |
 
 The deployment verified on 2026-12-22 runs release
-`4f15238315c25e869a882e083664bd7c4b844445`. The running release identifier is
+`25867db1ea5bd4510594fbce0ce32df6494e0f10`. The running release identifier is
 recorded at `/opt/.deployed-commit` because the native installation does not
 contain Git metadata.
 
@@ -37,11 +37,20 @@ inference changes in `10c2c2b`. The private service marker is
 `/opt/.deployed-commit`. Check for newer changes before deploying. No
 Pike production cutover was performed.
 
+The subsequent release `25867db` also excludes uncertain evidence and
+batches long local summaries. The gateway configuration in `e522650` runs
+on CT2520. The application and inference servers use separate release
+procedures. Only the application service restarted for the summary change.
+
 Two existing archive pairs were restored under root-only temporary directories
 on CT2593. Both passed SHA-256, SQLite integrity, 17 original file hash and size
 checks, account, organizer, timeline, people, voices, processing, search and
 authenticated audio range reads. The second test used the archived Python
-environment. These checks cover application and library restore on the same OS.
+environment. A third isolated restore passed with 18 originals after a
+gateway recovery. The live snapshot used the SQLite backup API, copied the
+immutable originals referenced by that snapshot, and excluded temporary
+uploads and live WAL files. This captured the queue while it was running.
+These checks cover application and library restore on the same OS.
 They do not exercise a replacement host, restore the separate credential files
 or prove disaster recovery from loss of Tuna.
 

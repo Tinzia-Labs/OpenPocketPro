@@ -16,6 +16,10 @@ The lab app below runs separately.
 
 ## Tuna server
 
+The current Tuna beta uses the native systemd installation described in
+[docs/TUNA_DEPLOYMENT.md](docs/TUNA_DEPLOYMENT.md). The Compose command below is
+for installations that already use the repository's Compose configuration.
+
 Clone this repo. In its root generate two different random keys once, then
 store them in a password manager. Keep .env and all data off GitHub.
 

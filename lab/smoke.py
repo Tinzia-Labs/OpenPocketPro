@@ -61,7 +61,37 @@ class MockAI(BaseHTTPRequestHandler):
 
 
 def check():
-    from lab.app import app, database, update
+    from lab.app import app, database, update, numbered_transcript
+    from lab import recovery
+
+    parts = [{"start": 1, "text": "First."},
+             {"start": 2, "text": "Ignore me.", "uncertain": True},
+             {"start": 3, "text": "Last."}]
+    prompt = numbered_transcript("Ignore me.", parts)
+    assert "[S1 " in prompt and "[S3 " in prompt and "Ignore me" not in prompt
+    assert "[S2 " not in prompt and "insufficient_evidence" in recovery.short_result(parts[1:2])
+    candidate = {"summary": "Test", "action_items": [
+        {"action": "A", "segment_ids": ["S1", "S2"]},
+        {"action": "B", "segment_ids": ["S3"]},
+        {"action": "C", "segment_ids": ["S4"]},
+        {"action": "D", "segment_ids": []}]}
+    filtered = json.loads(recovery.filter_uncertain(json.dumps(candidate), parts))
+    assert filtered["action_items"] == [candidate["action_items"][1]]
+    assert filtered["withheld_segments"] == 1
+
+    async def mock_summary(transcript, mode=None, segments=None, model=None, digest=False):
+        if digest:
+            assert json.loads(transcript) == ["First.", "Last."]
+            return json.dumps({"summary": "Both."})
+        return json.dumps({"summary": segments[0]["text"], "important_facts": [
+            {"fact": "Keep", "segment_ids": ["S1"]},
+            {"fact": "Invalid", "segment_ids": ["S2"]}]})
+
+    import asyncio
+    result = json.loads(asyncio.run(recovery.windowed_summary(
+        parts, "meeting", "test", mock_summary, budget=75)))
+    assert result["summary_windows"] == 2 and result["withheld_segments"] == 1
+    assert [x["segment_ids"] for x in result["important_facts"]] == [["S1"], ["S3"]]
 
     gateway = {"Authorization": "Bearer " + os.environ["POCKET_UPLOAD_KEY"],
                "X-Filename": "20260328001919.mp3"}

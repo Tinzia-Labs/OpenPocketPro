@@ -86,6 +86,9 @@ Studio. A ready job may have no detected speech or need audio review.
 Render `insufficient_evidence` as a notice and keep the player available.
 Offer the appropriate retry from [the API contract](API.md#recovery-and-diagnostics).
 Wait for a new run before clearing an error and preserve the selected mode.
+A summary may include `withheld_segments` or `summary_windows`. Keep all
+raw lines accessible and resolve S-number links by their original positions
+even when uncertain lines are hidden. A batch is not a Journal boundary.
 
 Keep the durable queue and local originals. An HTTP response alone does
 not confirm delivery. Compare its `id` to SHA-256 of the submitted bytes.

@@ -70,7 +70,7 @@ def harvest(db):
                 ids = item.get("segment_ids")
                 refs = [int(x[1:])-1 for x in (ids if isinstance(ids,list) else [])
                         if isinstance(x,str) and re.fullmatch("S[1-9][0-9]{0,7}",x) and int(x[1:])<=len(parts)]
-                if not refs or not normalized(text):
+                if not refs or any(parts[i].get("uncertain") for i in refs) or not normalized(text):
                     continue
                 owner = item.get("owner") if isinstance(item.get("owner"),str) else ""
                 due = item.get("due") if isinstance(item.get("due"),str) else ""

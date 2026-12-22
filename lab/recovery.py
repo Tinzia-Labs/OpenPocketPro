@@ -58,6 +58,91 @@ def short_result(segments):
                        "summary":"Insufficient reliable speech for a summary. Review the original audio."})
 
 
+def filter_uncertain(raw, segments):
+    """Keep model citations in the original transcript's numbering."""
+    if not segments or not any(p.get("uncertain") for p in segments):
+        return raw
+    allowed = {f"S{i}" for i, part in enumerate(segments, 1) if not part.get("uncertain")}
+    data = json.loads(raw)
+    data["withheld_segments"] = len(segments) - len(allowed)
+    for field, items in data.items():
+        if isinstance(items, list):
+            data[field] = [
+                item for item in items if isinstance(item, dict)
+                and isinstance(item.get("segment_ids"), list) and item["segment_ids"]
+                and all(isinstance(ref, str) and ref in allowed for ref in item["segment_ids"])
+            ]
+    return json.dumps(data, ensure_ascii=False)
+
+
+# Leave room for instructions, generated JSON and chat wrappers in a 24K
+# Ollama context. Count UTF-8 bytes conservatively, including timestamp labels.
+WINDOW_BYTES = 17000
+
+
+async def windowed_summary(segments, mode, model, summarize, budget=WINDOW_BYTES):
+    windows = []
+    used = 0
+    for i, part in enumerate(segments, 1):
+        if part.get("uncertain"):
+            continue
+        size = len(part["text"].encode()) + 64
+        if size > budget:
+            raise InvalidSummary("Oversized transcript segment")
+        if not windows or used + size > budget:
+            windows.append([])
+            used = 0
+        windows[-1].append((i, part))
+        used += size
+    if len(windows) <= 1:
+        return None
+
+    merged = {"summary_windows": len(windows)}
+    withheld = len(segments) - sum(map(len, windows))
+    if withheld:
+        merged["withheld_segments"] = withheld
+    notes = []
+    for window in windows:
+        mapping = {f"S{n}": f"S{i}" for n, (i, _) in enumerate(window, 1)}
+        parts = [part for _, part in window]
+        data = json.loads(await summarize("", mode, parts, model=model))
+        if data.get("outcome") == "insufficient_evidence":
+            continue
+        notes.append(data["summary"])
+        if data.get("structured_retry"):
+            merged["structured_retry"] = True
+        for field in ("participants", "important_facts", "decisions", "commitments",
+                      "action_items", "dates_and_deadlines", "open_questions"):
+            items = data.get(field)
+            for item in items if isinstance(items, list) else []:
+                refs = item.get("segment_ids") if isinstance(item, dict) else None
+                if (isinstance(refs, list) and refs
+                        and all(isinstance(r, str) and r in mapping for r in refs)):
+                    merged.setdefault(field, []).append(
+                        dict(item, segment_ids=[mapping[r] for r in refs]))
+    if not notes:
+        return json.dumps(dict(merged, summary="Insufficient reliable speech for a summary.",
+                               outcome="insufficient_evidence"))
+    # Only reduce narrative text. Evidence IDs and structured claims never
+    # pass through the reduction model, which could change their references.
+    while len(notes) > 1:
+        reduced = []
+        for start in range(0, len(notes), 4):
+            batch = notes[start:start + 4]
+            if len(batch) == 1:
+                reduced.extend(batch)
+                continue
+            body = json.dumps(batch, ensure_ascii=False)
+            if len(body.encode()) > WINDOW_BYTES:
+                reduced.append(" ".join(batch))
+                continue
+            result = await summarize(body, model=model, digest=True)
+            reduced.append(json.loads(result)["summary"])
+        notes = reduced
+    merged["summary"] = notes[0]
+    return json.dumps(merged, ensure_ascii=False)
+
+
 def schema(simple):
     props = {"summary":{"type":"string","minLength":1}}
     if not simple:
@@ -75,6 +160,8 @@ def schema(simple):
 async def ollama(client,url,headers,model,messages,simple):
     for attempt in range(2):
         options = {"temperature":0.1,"num_predict":1400}
+        if len(messages[-1]["content"].encode()) > 4800:
+            options["num_ctx"] = 24576
         if attempt:
             # Preserve the numbered prompt on retries. A truncated prompt can
             # lose the output schema or the beginning of the conversation.

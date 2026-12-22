@@ -180,8 +180,7 @@ async def process(database, summarize):
         db.execute("UPDATE conversations SET status='running' WHERE id=?", (cid,))
     try:
         parts = json.loads(row["parts"])
-        segments = [dict(p, text=("[uncertain] " if p["uncertain"] else "")+p["text"]) for p in parts]
-        raw = await summarize("", row["mode"], segments, model=row["model"])
+        raw = await summarize("", row["mode"], parts, model=row["model"])
         data = json.loads(raw)
         if not data.get("summary","").strip() or data["summary"].lstrip().startswith("{"):
             raise ValueError("Invalid summary")

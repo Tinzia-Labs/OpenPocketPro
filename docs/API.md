@@ -298,6 +298,21 @@ than an AI conclusion. It has no extracted tasks or facts. A
 `structured_retry: true` flag records a successful local schema-constrained
 retry after invalid or truncated output. No provider credentials are returned.
 
+### Long summaries and uncertain speech
+
+Automatic summaries omit lines flagged uncertain from the model input.
+The optional integer `withheld_segments` counts omitted lines for mixed
+transcripts. If all lines are uncertain the outcome is insufficient evidence.
+Raw transcript lines and original audio remain available. Never renumber
+segments in the client. For example, a citation to S3 still means the third
+original segment when the second one was withheld.
+
+The optional integer `summary_windows` counts the batches used to fit a long
+input into local model context. Do not render these as new conversations.
+Structured claims retain their original one-based evidence references across
+batches. Only the narrative is consolidated. Both fields are inside the
+summary object, which is JSON-encoded in recording detail.
+
 ## Manual provider analysis
 
 All paths below are relative to `/api/providers`. Use the owner's authenticated

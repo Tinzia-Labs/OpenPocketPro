@@ -1,0 +1,11 @@
+[tcp.routers.openpocketUploads]
+  rule = "HostSNI(`pocket.tinzia.com`) && !ALPN(`h2`)"
+  service = "pocketRead"
+  entryPoints = ["websecure"]
+  [tcp.routers.openpocketUploads.tls]
+    certResolver = "cf"
+[tcp.services.pocketRead.loadBalancer]
+  [tcp.services.pocketRead.loadBalancer.proxyProtocol]
+    version = 2
+  [[tcp.services.pocketRead.loadBalancer.servers]]
+    address = "127.0.0.1:18443"

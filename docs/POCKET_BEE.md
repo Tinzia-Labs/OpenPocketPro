@@ -91,3 +91,51 @@ Use one frozen input per window. Record the model ID, digest where available, wa
 | 1 | Discard it because a fabricated or contradictory instruction would mislead someone |
 
 The Mac helper can benchmark the single public fixture before transferring its session to the server. Run `python3 scripts/compare_chatgpt_synthetic.py` to list models and add `--model SLUG --credits-off` only after verifying the usage settings. This runner accepts no recording, transcript path or free-text input. Never run it against a server-owned session. An input fingerprint must match the Qwen runs before comparing the results.
+
+## CT143 follow-up, 2026-12-22
+
+These controls contain no user audio or private transcript text. Both Qwen3
+runs used the same fixture and prompt as the earlier ChatGPT control
+(`3e5b0e728707`). A temporary CPU-only Ollama instance on CT143 used
+three inference threads, 12,288 context tokens, temperature 0, thinking off,
+JSON, and a 1,500 token output limit. It was removed after testing. The
+normal GPU services remained available. Times include model loading.
+
+| Control | Six target facts | Intended commitments present | Unsupported tasks | Time |
+| --- | --- | --- | --- | --- |
+| Qwen3 8B | 6/6 | 2/2 | 1 | 91.403 s |
+| Qwen3 14B | 6/6 | 2/2 | 1 | 178.811 s |
+| GPT-6.3-Astra, earlier approved synthetic result | 6/6 | 2/2 | 0 | 9.634 s |
+
+8B converted a proposed protocol switch into a task, dropped the report
+recipient from the action field and supplied literal null strings. 14B
+kept both complete commitments but assigned the protocol requirement to
+Rina without evidence that she took ownership. Both models unnecessarily
+questioned facts that were explicit in the input. CPU timings are not GPU
+latencies. There was no new external request.
+
+### Two-voice speech control
+
+Run `python -m lab.quality_probe` on the app host with the private STT,
+Sortformer, ECAPA and Ollama environment loaded. The control uses eSpeak NG
+and makes no library inserts. Two synthetic voices alternate across six
+turns. Separate utterances enroll each voice in memory. Do not use this test
+to infer recognition accuracy for actual people.
+
+| Check | Measured result |
+| --- | --- |
+| Audio | 35.312 seconds |
+| Whisper Large V3 Turbo | 35.150 s after VAD, 1.005 s decode, 0.0285 real-time factor |
+| Word error rate | 2.38% using the repository word tokenizer |
+| Time order and repetitions | Ordered, no repeated adjacent phrase run |
+| Sortformer | Two groups, 6/6 correct turn midpoints after one-to-one mapping |
+| ECAPA | 6/6 held-out utterances correctly matched with known turn boundaries, zero abstentions at 0.78 |
+| Qwen3.5 9B | Both intended tasks extracted, neither proposal promoted to a task, one owner name misspelled |
+| Candidate memories | Five of five extracted facts supported, five of six target facts covered |
+
+The six target facts are cable count, backup day, untested restore, upgrade
+approval status, copied amount and destination. The upgrade status was omitted.
+The owner name error matters even with a low word error rate. Action counts
+measure the action array before organizer review. These are single-run synthetic
+measurements. Real Bee text, aligned intervals, reviewed speech, and confirmed
+speaker labels are still required for a matched comparison.

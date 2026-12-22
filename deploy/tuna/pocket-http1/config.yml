@@ -1,0 +1,22 @@
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+log:
+  level: ERROR
+entryPoints:
+  pocket:
+    address: "127.0.0.1:18443"
+    proxyProtocol:
+      trustedIPs: ["127.0.0.1/32"]
+    transport:
+      respondingTimeouts:
+        readTimeout: 300s
+        idleTimeout: 90s
+providers:
+  file:
+    directory: /etc/openpocket-ingress/routes
+    watch: true
+experimental:
+  localPlugins:
+    bouncer:
+      moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin

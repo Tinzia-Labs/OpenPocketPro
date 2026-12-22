@@ -237,8 +237,9 @@ or semantic search is enabled.
 {
  models:{stt,llm,stt_choices:[string],llm_choices:[string]},
  recordings:[{id,name,status,error?,attempts,retry_at,audio_duration?,speech_duration?,
-   job,summary_mode,stt_model?,llm_model?,stt_metrics?,speakers?,speaker_error?,diarizer?,embedding_error?}],
- conversations:[{id,title,status,error?,model}], digests:[{day,retry_at,error?}],
+   job,summary_mode,stt_model?,llm_model?,stt_metrics?,speakers?,speaker_error?,diarizer?,embedding_error?,
+   has_transcript:bool,diagnostic?,retry_target?}],
+ conversations:[{id,title,status,error?,model,attempts,retry_at}], digests:[{day,retry_at,error?}],
  gateways:[{id,name,updated?,last_sync?,battery?,pending?,transport?,device_seen?,
    failures?,last_error?,status?,firmware?,used_mb?,total_mb?,preference?,applied?}]
 }
@@ -271,3 +272,71 @@ accepts one existing segment and a language from the stream. It returns
 and current source are required. Handle 409 by refreshing or waiting. Translation
 is explicit and stored separately, available on the conversation part after refetch.
 Keep original text visible for untranslated lines.
+
+## Recovery and diagnostics
+
+Recording detail, processing rows, and Studio snapshots add nullable
+`diagnostic` and `retry_target`. The targets are `summary` and `full`.
+Send the existing retry request with no flags for the former and
+`full=true` for the latter. The server restarts from audio if there is no
+transcript. Use the returned summary_mode when preserving a user's selection.
+Processing recording rows include `has_transcript:bool`. Unfinished
+conversation rows include attempts and retry_at.
+
+A terminal job can have insufficient evidence. Inspect diagnostic and
+`stt_metrics` (JSON string) before displaying success. A first pass with
+no detected speech triggers one more conservative decode without a prompt
+at a lower VAD threshold. The resulting stt_metrics.outcome can be:
+
+* `no_speech` means neither pass detected speech. Keep the audio accessible.
+  There is no transcript, summary or action to present.
+* `review` means a second pass returned possible speech. Its segments are
+  uncertain. Offer audio review and full retry.
+
+A summary with `outcome: "insufficient_evidence"` is a review notice rather
+than an AI conclusion. It has no extracted tasks or facts. A
+`structured_retry: true` flag records a successful local schema-constrained
+retry after invalid or truncated output. No provider credentials are returned.
+
+## Manual provider analysis
+
+All paths below are relative to `/api/providers`. Use the owner's authenticated
+cookie and usual POST header. The link helper uses a separate single-use
+capability as described below. Upload credentials do not authorize analysis.
+
+`State` has `{local,connected:bool,email?,model?,models:[{slug,name}],limited:bool,
+ready:bool,routes:{summary,briefing,tasks,memory,assistant},notice?,result?}`.
+Route values are `ollama` or `chatgpt`. A route is a manual analysis preference.
+Ingestion and automatic retries always use the configured local pipeline.
+
+| Method and path | Body | Response |
+| --- | --- | --- |
+| GET /api/providers | None | State |
+| POST /local | Empty | State after checking local weights |
+| POST /pair | Empty | `{code}` valid 15 minutes, only while disconnected |
+| POST /disconnect | Empty | State with revocation notice |
+| POST /available | Empty | State after refreshing external models |
+| POST /check | `{model,credits_off:true}` | State with external synthetic result as a JSON string |
+| POST /route | `{task,provider}` | State |
+| POST /preview | Selection | `{text,provider,model,task,source,ticket}` |
+| POST /run | Selection plus `{ticket,send_to_chatgpt:bool}` | `{result:string,seconds:number}` |
+
+Selection is `{task,source,question?}`. Use the local YYYY-MM-DD date for
+`briefing`, otherwise a conversation ID. `assistant` requires a question
+(up to 1,000 characters). Reject or narrow inputs over 96,000 UTF-8 bytes.
+Display the exact text, model and provider before each run. A ticket is
+bound to that preview and session for five minutes. Always preview again
+after expiry, changes or submission. Only send true for an explicitly
+approved external preview. Never automate `/check` or cloud approval.
+Provider failures include 403 for missing destination consent, 409 for
+changed state, 413 for excess input, 429 for plan limits and 502 for
+upstream failure. There is no automatic provider fallback. Manual results
+do not change library records.
+
+The [local connection helper](CHATGPT_SUMMARIES.md) uses `X-Pocket-Link`
+with the pairing code for GET and POST `/api/providers/link`. GET returns
+`{host,client_id?,subject?}`. POST consumes the code, accepts
+`{client_id,issuer,nonce,id_token,access_token,refresh_token,token_type,
+expires_in,scopes:[string],saved_at}` up to 65,536 bytes and returns
+`{ok:true}`. Keep this exchange in the helper. Never persist the link
+code or log credentials in client diagnostics.

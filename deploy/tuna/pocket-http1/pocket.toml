@@ -1,0 +1,12 @@
+[http.routers.openpocketpro]
+  rule = "Host(`pocket.tinzia.com`)"
+  entryPoints = ["pocket"]
+  service = "openpocketpro"
+  middlewares = ["crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
+[http.middlewares.pocket-https.headers.customRequestHeaders]
+  X-Forwarded-Proto = "https"
+  X-Forwarded-Port = "443"
+[http.services.openpocketpro.loadBalancer]
+  passHostHeader = true
+  [[http.services.openpocketpro.loadBalancer.servers]]
+    url = "http://192.168.25.92:8266/"

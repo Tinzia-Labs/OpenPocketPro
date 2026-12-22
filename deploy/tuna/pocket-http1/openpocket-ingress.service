@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenPocketPro private HTTP/1.1 upload ingress behind Traefik TLS
+After=network-online.target
+Before=traefik.service
+[Service]
+User=traefik
+Group=traefik
+WorkingDirectory=/etc/traefik
+ExecStart=/usr/local/bin/traefik --configFile=/etc/openpocket-ingress/config.yml
+Restart=on-failure
+RestartSec=3
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target

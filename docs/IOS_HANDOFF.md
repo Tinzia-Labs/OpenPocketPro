@@ -78,3 +78,27 @@ timeline, voices, people, conversation, search, processing, organizer, system,
 preferences and Studio snapshots. These are decoder examples from different
 points in the test lifecycle. Do not commit generated library data or substitute
 these snapshots for API calls in the app.
+
+## Recovery and synchronization on Tuna
+
+Read `diagnostic` and `retry_target` from processing, recording detail or
+Studio. A ready job may have no detected speech or need audio review.
+Render `insufficient_evidence` as a notice and keep the player available.
+Offer the appropriate retry from [the API contract](API.md#recovery-and-diagnostics).
+Wait for a new run before clearing an error and preserve the selected mode.
+
+Keep the durable queue and local originals. An HTTP response alone does
+not confirm delivery. Compare its `id` to SHA-256 of the submitted bytes.
+A retry with identical bytes is safe. A gateway heartbeat can retain an
+old `last_error` alongside a successful sync. Show historical failure counts
+separately from current status, pending uploads and the last confirmed sync.
+
+On Tuna the longer request-body allowance covers HTTP/1.1 clients that do
+not offer h2. URLSession can negotiate HTTP/2 with the existing shorter
+timeout. Exercise a slow transfer, lock, interruption, reconnect and relaunch
+on the phone. Confirm the local acknowledgment, a single server entry and
+zero pending items. A server-side arrival alone cannot prove this sequence.
+
+Automatic processing remains local. Provider preferences affect manual
+analysis only. Never retry an external approval in the background. See
+[manual provider analysis](API.md#manual-provider-analysis).

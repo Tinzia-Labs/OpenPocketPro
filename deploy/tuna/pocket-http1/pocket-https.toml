@@ -1,0 +1,14 @@
+[http.routers.openpocketpro]
+  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`)"
+  entryPoints = ["websecure"]
+  service = "openpocketpro"
+  middlewares = ["chain-no-auth"]
+  [http.routers.openpocketpro.tls]
+    certResolver = "cf"
+    [[http.routers.openpocketpro.tls.domains]]
+      main = "pocket.tinzia.com"
+
+[http.services.openpocketpro.loadBalancer]
+  passHostHeader = true
+  [[http.services.openpocketpro.loadBalancer.servers]]
+    url = "http://192.168.25.92:8266/"

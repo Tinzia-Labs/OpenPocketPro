@@ -63,11 +63,20 @@ The public fixture in the runner covers a corrected unit, protocol versions, a p
 
 Manual calibration score for this example is 6/6 expected factual points, 0/2 missed actions, zero inventions and zero contradictions. Six points count the facts above and action details are graded separately. The corrected unit is GiB. Approving the switch, asserting a successful restore, or applying Tuesday's deadline to both tasks would each change a follow-up.
 
-### Measured local calibration
+### Measured synthetic calibration
 
-One local Qwen3 8B run on the public fixture (model digest prefix `500a1f067a9f`, input fingerprint prefix `3e5b0e728707`) took 46.824 seconds including 8.252 seconds of model loading. It covered all six expected facts and both real commitments. Two of its three proposed tasks were supported.
+The local runner and the live OpenPocketPro ChatGPT plan connection used identical prompt and transcript text. Their input fingerprints matched. Each result is one run, scored with the model visible. Usefulness reflects whether the action list can be followed as written.
 
-The extra task was consequential. The facts correctly said that the SMB Multichannel switch had no approval, yet the action list instructed someone to switch. Count this as one invented task that contradicts the evidence. The uncertainties also questioned the stated restore and approval status. The checksum recipient appeared only in the facts, and unknown values appeared as the string `"null"`. The provisional usefulness score is 1/5 for acting directly on this list. The reviewer knew the model. This single synthetic check cannot rank models on real recordings.
+| Model | Facts covered | Missed commitments | Invented tasks | Elapsed | Usefulness |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3 8B | 6/6 | 0/2 | 1 | 46.824 s | 1/5 |
+| GPT-6.3-Astra | 6/6 | 0/2 | 0 | 9.634 s | 5/5 |
+
+GPT-6.3-Astra kept the requested recipient and the unknown deadline in the action list. It distinguished the proposal from an approved change and the successful snapshot from an untested restore. Its elapsed time includes network and streaming time. Neither recording nor personal transcript content was part of the synthetic test.
+
+The local Qwen3 8B run (model digest prefix `500a1f067a9f`, input fingerprint prefix `3e5b0e728707`) included 8.252 seconds of model loading. Two of its three proposed tasks were supported.
+
+The extra task was consequential. The facts correctly said that the SMB Multichannel switch had no approval, yet the action list instructed someone to switch. Count this as one invented task that contradicts the evidence. The uncertainties also questioned the stated restore and approval status. The checksum recipient appeared only in the facts, and unknown values appeared as the string `"null"`. This single synthetic check cannot rank models on real recordings.
 
 ## Timing and usefulness
 

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import organizer
+from . import organizer, recovery
 from fastapi import Depends, HTTPException
 
 ZONE = ZoneInfo(os.getenv("POCKET_TIMEZONE", "America/Chicago"))
@@ -207,7 +207,7 @@ async def process(database, summarize):
         with database() as db:
             db.execute("""UPDATE conversations SET status=CASE WHEN attempts>=2 THEN 'failed' ELSE 'queued' END,
                 attempts=attempts+1,error=?,retry_at=? WHERE id=?""",
-                (type(exc).__name__,time.time()+30,cid))
+                (recovery.error_code(exc),time.time()+30,cid))
     return True
 
 
@@ -393,16 +393,23 @@ def register(app, database, owner):
         with database() as db:
             rebuild(db)
             rows = db.execute("""SELECT r.id,r.name,r.status,r.error,r.attempts,r.retry_at,r.audio_duration,
-                r.speech_duration,r.job,r.summary_mode,p.stt_model,p.llm_model,p.stt_metrics,
+                r.speech_duration,r.job,r.summary_mode,length(r.transcript)>0 AS has_transcript,p.stt_model,p.llm_model,p.stt_metrics,
                 d.status AS speakers,d.error AS speaker_error,d.model_id AS diarizer,
                 json_extract(d.metrics_json,'$.embedding_error') AS embedding_error
                 FROM recordings r LEFT JOIN processing_runs p ON p.id=r.latest_run_id
                 LEFT JOIN diarization_runs d ON d.id=(SELECT id FROM diarization_runs
                 WHERE recording_id=r.id ORDER BY created DESC LIMIT 1)
                 ORDER BY r.status='ready',r.created DESC""")
+            records = []
+            for row in rows:
+                record = dict(row)
+                record["has_transcript"]=bool(record["has_transcript"])
+                record["diagnostic"],record["retry_target"] = recovery.diagnostic(
+                    row["status"],row["error"],row["stt_metrics"],record["has_transcript"])
+                records.append(record)
             return dict(digests=[dict(r) for r in db.execute("SELECT * FROM digest_queue")],
-                models=choices(db),recordings=[dict(r) for r in rows],
-                conversations=[dict(r) for r in db.execute("""SELECT id,title,status,error,model FROM
+                models=choices(db),recordings=records,
+                conversations=[dict(r) for r in db.execute("""SELECT id,title,status,error,model,attempts,retry_at FROM
                     conversations WHERE active=1 AND status!='ready' ORDER BY start DESC""")],
                 gateways=[dict(r) for r in db.execute("""SELECT k.id,k.name,d.firmware,d.used_mb,d.total_mb,d.preference,d.applied,g.updated,g.last_sync,g.battery,
                     g.pending,g.transport,g.device_seen,g.failures,g.last_error,g.status

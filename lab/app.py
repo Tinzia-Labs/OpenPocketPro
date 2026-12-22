@@ -1,5 +1,6 @@
 """Single-process private Pocket library and durable inference worker."""
 import asyncio
+from . import recovery
 from . import daily, studio, organizer, search, providers
 import collections
 import hashlib
@@ -179,7 +180,7 @@ def save_segments(run_id, segments):
             avg_logprob = segment.get("avg_logprob")
             no_speech = segment.get("no_speech_prob")
             compression = segment.get("compression_ratio")
-            uncertain = int((avg_logprob is not None and avg_logprob < -1.0)
+            uncertain = int(segment.get("uncertain") or (avg_logprob is not None and avg_logprob < -1.0)
                             or (no_speech is not None and no_speech > 0.6)
                             or (compression is not None and compression > 2.4))
             db.execute("""INSERT INTO transcript_segments
@@ -306,7 +307,7 @@ async def run_diarization(recording_id, transcript_run_id, segments):
         return {"id": run_id, "status":"ready", **metrics}
     except Exception as exc:
         # Keep diagnostics private and never include response bodies or audio-derived data.
-        code = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        code = recovery.error_code(exc)
         with database() as db:
             db.execute("UPDATE diarization_runs SET completed=?,status='failed',error=? WHERE id=?",
                        (time.time(), code, run_id))
@@ -401,6 +402,10 @@ async def summarize(transcript, mode="automatic", segments=None, model=None, tit
         "meeting": "Focus on participants, agenda outcomes, decisions, assigned actions, due dates, and open questions.",
         "detailed": "Provide a more complete chronological account while retaining every applicable structured field.",
     }[mode]
+    if not (digest or title_only):
+        short = recovery.short_result(segments)
+        if short:
+            return short
     messages = [{"role": "system", "content": SUMMARY_PROMPT + "\nMode: " + guidance},
                 {"role": "user", "content": numbered_transcript(transcript, segments or [])}]
     if digest:
@@ -422,14 +427,7 @@ async def summarize(transcript, mode="automatic", segments=None, model=None, tit
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         async with httpx.AsyncClient(timeout=1800, trust_env=False,
                                      follow_redirects=False) as api:
-            response = await api.post(base + "/api/chat", headers=headers, json={
-                "model": model,
-                "format": "json",
-                "stream": False,
-                "think": False,
-                "options": {"temperature": 0.1, "num_predict": 1400},
-                "messages": messages})
-        return summarize_json(response.raise_for_status().json()["message"]["content"])
+            return await recovery.ollama(api,base,headers,model,messages,title_only or digest)
 
     async with endpoint("LLM") as api:
         response = await api.post("chat/completions", json={
@@ -479,7 +477,19 @@ async def process_one():
             quality = repetition_stats(first["text"])
             chosen = first
             retry = None
-            if quality["suspicious"]:
+            if (not first["text"] and first["config"].get("vad_filter")
+                    and first["metrics"].get("duration_after_vad")==0):
+                retry = await transcribe(item, {"model":stt,"initial_prompt":None,
+                    "vad_threshold":min(0.26,first["config"]["vad_threshold"] * 0.6),
+                    "condition_on_previous_text":False})
+                chosen = retry
+                if chosen["text"]:
+                    chosen["metrics"]["outcome"]="review"
+                    for part in chosen["segments"]:
+                        part["uncertain"]=True
+                elif chosen["metrics"].get("duration_after_vad")==0:
+                    chosen["metrics"]["outcome"]="no_speech"
+            elif quality["suspicious"]:
                 retry = await transcribe(item, {"model":stt,
                     "vad_filter": True, "condition_on_previous_text": False,
                     "vad_min_silence_duration_ms": 1000, "vad_speech_pad_ms": 500,
@@ -500,6 +510,14 @@ async def process_one():
                     transcript=?,transcription_attempts=? WHERE id=?""", (config["model"],
                     json.dumps(config), json.dumps(stt_metrics), transcript,
                     2 if retry is not None else 1, run_id))
+            if not transcript and stt_metrics.get("outcome")=="no_speech":
+                with database() as db:
+                    db.execute("""UPDATE processing_runs SET status='ready',completed=?,llm_model=NULL
+                                  WHERE id=?""",(time.time(),run_id))
+                    db.execute("""UPDATE recordings SET latest_run_id=?,transcript='',summary=NULL,status='ready',
+                        attempts=0,audio_duration=?,speech_duration=0 WHERE id=?""",
+                        (run_id,stt_metrics.get("duration"),key))
+                return True
             if not transcript:
                 raise ValueError("No speech")
             save_segments(run_id, segments)
@@ -524,7 +542,7 @@ async def process_one():
         stage = "summarizing"
         update(key, transcript=transcript, status=stage)
         with database() as db:
-            segment_rows = db.execute("""SELECT start,end,text FROM transcript_segments
+            segment_rows = db.execute("""SELECT start,end,text,uncertain FROM transcript_segments
                 WHERE run_id=? ORDER BY ordinal""", (run_id,)).fetchall()
             if not segment_rows and source_run_id:
                 ancestor = db.execute("""WITH RECURSIVE ancestry(id,source_id,depth) AS (
@@ -535,7 +553,7 @@ async def process_one():
                     (SELECT DISTINCT run_id FROM transcript_segments) ORDER BY depth LIMIT 1""",
                     (source_run_id,)).fetchone()
                 if ancestor:
-                    segment_rows = db.execute("""SELECT start,end,text FROM transcript_segments
+                    segment_rows = db.execute("""SELECT start,end,text,uncertain FROM transcript_segments
                         WHERE run_id=? ORDER BY ordinal""", (ancestor[0],)).fetchall()
         summary = await summarize(transcript, summary_mode, [dict(s) for s in segment_rows], model=llm)
         if not summary:
@@ -548,7 +566,7 @@ async def process_one():
                 llm, os.getenv("LLM_API_STYLE", "openai"), run_id))
     except Exception as exc:
         # Never expose provider response bodies, URLs, credentials or transcript text.
-        code = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        code = recovery.error_code(exc)
         attempts = item["attempts"] + 1
         update(key, status="failed" if attempts >= 4 else "queued", attempts=attempts,
                retry_at=time.time() + 15 * 2 ** (attempts - 1), error=f"{stage} · {code}")
@@ -989,6 +1007,10 @@ def detail(key: str):
     if not row:
         raise HTTPException(404)
     result = dict(row)
+    with database() as db:
+        run = db.execute("SELECT stt_metrics FROM processing_runs WHERE id=?",(row["latest_run_id"],)).fetchone()
+    result["diagnostic"],result["retry_target"] = recovery.diagnostic(
+        row["status"],row["error"],run[0] if run else None,bool(row["transcript"]))
     for segment in segments:
         segment["words"] = json.loads(segment.pop("words_json") or "[]")
         segment["speaker_ids"] = json.loads(segment.pop("speaker_ids_json") or "[]")
@@ -1295,6 +1317,11 @@ def retry(key: str, full: bool = False, mode: str = "automatic", transcript_only
         raise HTTPException(400, "Choose a supported summary mode")
     with database() as db:
         models = daily.choices(db)
+        current = db.execute("SELECT transcript FROM recordings WHERE id=?",(key,)).fetchone()
+        if not current:
+            raise HTTPException(404)
+        if not current["transcript"] and not transcript_only:
+            full=True
         job = "transcript" if transcript_only else "all" if full else "summary"
         if db.execute("SELECT 1 FROM diarization_runs WHERE recording_id=? AND status='running'",(key,)).fetchone():
             raise HTTPException(409,"Speaker analysis is running")

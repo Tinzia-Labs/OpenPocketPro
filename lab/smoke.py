@@ -17,6 +17,12 @@ class MockAI(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/v1/audio/transcriptions":
             assert b"large-v3-turbo" in body
+            if b"vad-silence-control" in body:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"duration":0.18,"duration_after_vad":0.0,
+                                             "text":"","segments":[]}).encode())
+                return
             result = {"text": "Review the zebra draft.", "segments": [
                 {"start": 0.0, "end": 1.0, "text": "Review the zebra draft."}]}
         elif self.path == "/api/chat":
@@ -288,11 +294,21 @@ def check():
             assert c.post(translate_url,params=params,headers=with_headers).json()["translation"].startswith("Revisa")
         with patch.dict(os.environ,LLM_BASE_URL="https://api.example.com",LLM_API_STYLE="ollama"):
             assert c.post(translate_url,params=params,headers=with_headers).status_code == 400
+        silent = c.post(base, headers=gateway, content=b"ID3vad-silence-control").json()["id"]
+        for _ in range(60):
+            detail = c.get(base+"/"+silent).json()
+            if detail["status"]=="ready":
+                break
+            time.sleep(.1)
+        assert detail["diagnostic"].startswith("No speech") and detail["retry_target"]=="full"
+        assert not detail["summary"] and not detail["transcript"]
+        runs = c.get(base+"/"+silent+"/runs").json()
+        assert len(runs)==1 and runs[0]["transcription_attempts"]==2 and not runs[0]["llm_model"]
         assert c.post("/api/logout", headers={"X-Pocket":"1"}).is_success
         assert c.get(url).status_code == 401
     update(key, status="transcribing", retry_at=time.time() + 100)
     with TestClient(app) as c, database() as db:
-        assert db.execute("select status from recordings").fetchone()[0] == "queued"
+        assert db.execute("select status from recordings where id=?",(key,)).fetchone()[0] == "queued"
     print("PASS · auth, upload, diarization, People enrollment/suggestions/merge/split, inference, retry, recovery, entries, devices, FTS5, Studio")
 
 

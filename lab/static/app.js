@@ -45,7 +45,7 @@ function recorded(r) {
     'Imported ' + new Date(r.created*1000).toLocaleString()
 }
 function recordingStatus(r) {
-  return r.status + (r.error ? ' · ' + r.error : '')
+  return r.status + (r.diagnostic ? ' · '+r.diagnostic : r.error ? ' · '+r.error : '')
 }
 function audioClock(seconds) {
   seconds = Math.max(0, Math.floor(seconds || 0))
@@ -759,7 +759,11 @@ async function dashboard(seq,poll=false) {
   for(const c of data.conversations) {
     const card=el('div',null,'job')
     card.append(button(c.title,()=>openChapter(c.id)),el('p',[c.model,c.status,c.error].filter(Boolean).join(' · ')))
-    if(c.status==='failed') card.append(button('Retry summary',()=>edit(c.id,{action:'summary'})))
+    if(c.status==='failed') card.append(el('p',c.attempts+' attempts · Transcript retained.'),
+      button('Retry summary',async()=>{
+        await api(conversationAPI+c.id+'/edit?action=summary','')
+        if(!$('jobs').hidden) await dashboard(++generation,true)
+      },'primary'))
     queue.append(card)
   }
   queue.append(el('h2','Original recordings'))
@@ -771,6 +775,14 @@ async function dashboard(seq,poll=false) {
         r.speech_duration && audioClock(r.speech_duration)+' speech',r.stt_model,
         metrics.processing_seconds && metrics.processing_seconds.toFixed(1)+'s transcription',
         r.llm_model,r.diarizer,r.speakers && 'Speakers '+r.speakers,r.speaker_error,r.embedding_error].filter(Boolean).join(' · ')))
+    if(r.status==='queued' && r.error) card.append(el('p','Next attempt · '+stamp(r.retry_at)))
+    if(r.status==='failed') {
+      card.append(el('p',r.attempts+' attempts · '+r.error),
+        button(r.retry_target==='summary'?'Retry summary only':'Retry from original audio',async()=>{
+          await api(base+'/'+r.id+'/retry?'+new URLSearchParams({mode:r.summary_mode,full:r.retry_target==='full'}),'')
+          if (!$('jobs').hidden) await dashboard(++generation,true)
+        },'primary'))
+    }
     const history=el('div')
     card.append(button('Processing Studio',()=>openStudio(r.id),'studio-link'),button('History',async()=>{
       if(history.childElementCount){history.replaceChildren();return}
@@ -781,6 +793,7 @@ async function dashboard(seq,poll=false) {
     if(['ready','failed'].includes(r.status) && r.speakers!=='running') {
       const group=el('div',null,'row')
       for(const [label,action] of [['Transcript','transcript'],['Speakers','diarize'],['Summary','summary'],['All','full']]) {
+        if(!r.has_transcript && ['diarize','summary'].includes(action))continue
         group.append(button(label,async()=>{
           if(!confirm('Rerun '+label.toLowerCase()+' for '+r.name+'?')) return
           const path=action==='diarize'?'/diarize':'/retry?'+new URLSearchParams({

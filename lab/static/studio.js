@@ -232,7 +232,7 @@ export function mount(root, id, {el, button, api, audioClock, expired}) {
       item.append(el('strong',label),el('span',status))
       return item
     }))
-    message([data.error,data.speakers?.error && 'Speaker analysis · '+data.speakers.error].filter(Boolean).join(' · '))
+    message([data.diagnostic||data.error,data.speakers?.error && 'Speaker analysis · '+data.speakers.error].filter(Boolean).join(' · '))
     language.hidden=!terminal() || !data.languages.length || !data.segments.length
     const chosen=language.value
     language.replaceChildren(new Option('Translation off',''),...data.languages.map(v=>new Option(v,v)))

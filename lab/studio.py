@@ -10,7 +10,7 @@ import httpx
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from . import daily
+from . import daily, recovery
 
 LANGUAGES = ("English", "Vietnamese", "Spanish", "French", "German", "Japanese",
              "Korean", "Mandarin Chinese", "Portuguese", "Italian")
@@ -34,11 +34,11 @@ def local_ollama():
 def snapshot(db, key, previous=None):
     """Select the current attempt, even before it becomes the published recording."""
     db.execute("BEGIN")
-    r = db.execute("""SELECT name,status,error,job,latest_run_id,transcript IS NOT NULL AS has_text,
+    r = db.execute("""SELECT name,status,error,job,latest_run_id,length(transcript)>0 AS has_text,
                      summary IS NOT NULL AS has_summary FROM recordings WHERE id=?""", (key,)).fetchone()
     if not r:
         raise HTTPException(404)
-    run = db.execute("""SELECT id,status,transcription_attempts
+    run = db.execute("""SELECT id,status,transcription_attempts,stt_metrics
                         FROM processing_runs WHERE recording_id=? ORDER BY created DESC LIMIT 1""",
                      (key,)).fetchone()
     diar = db.execute("""SELECT id,status,error,model_id,transcript_run_id FROM diarization_runs
@@ -83,6 +83,8 @@ def snapshot(db, key, previous=None):
                 source=source, segments=lines, labels=labels, summary=summary,
                 transcript=None if lines else result["transcript"],
                 speakers=dict(diar) if diar else None, languages=LANGUAGES if local_ollama() else [])
+    data["diagnostic"],data["retry_target"] = recovery.diagnostic(
+        r["status"],r["error"],run["stt_metrics"] if run else None,r["has_text"])
     return version, data
 
 

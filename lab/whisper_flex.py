@@ -8,13 +8,14 @@ import time
 from pathlib import Path
 
 from faster_whisper import WhisperModel, decode_audio
+from faster_whisper.vad import VadOptions, get_speech_timestamps
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 MODELS = {
     "large-v3-turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
     "large-v3": "Systran/faster-whisper-large-v3",
 }
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = "0.2.1"
 API_KEY = os.environ["INFERENCE_API_KEY"]
 MODEL_CACHE = os.getenv("WHISPER_MODEL_CACHE", "/models")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -89,21 +90,24 @@ def transcribe_sync(path, model_name, options):
     }
     started = time.perf_counter()
     with GpuMemorySampler() as memory:
-        segments, info = _model.transcribe(
-        audio,
-        language=options["language"],
-        beam_size=options["beam_size"],
-        temperature=options["temperature"],
-        vad_filter=options["vad_filter"],
-        vad_parameters=vad_parameters if options["vad_filter"] else None,
-        condition_on_previous_text=options["condition_on_previous_text"],
-        word_timestamps=options["word_timestamps"],
-        initial_prompt=options["initial_prompt"],
-        no_speech_threshold=options["no_speech_threshold"],
-        log_prob_threshold=options["log_prob_threshold"],
-        compression_ratio_threshold=options["compression_ratio_threshold"],
-        hallucination_silence_threshold=options["hallucination_silence_threshold"],
-    )
+        try:
+            segments, info = _model.transcribe(
+                audio, language=options["language"], beam_size=options["beam_size"],
+                temperature=options["temperature"], vad_filter=options["vad_filter"],
+                vad_parameters=vad_parameters.copy() if options["vad_filter"] else None,
+                condition_on_previous_text=options["condition_on_previous_text"],
+                word_timestamps=options["word_timestamps"], initial_prompt=options["initial_prompt"],
+                no_speech_threshold=options["no_speech_threshold"],
+                log_prob_threshold=options["log_prob_threshold"],
+                compression_ratio_threshold=options["compression_ratio_threshold"],
+                hallucination_silence_threshold=options["hallucination_silence_threshold"])
+        except ValueError:
+            # Older faster-whisper attempts language detection on an empty VAD
+            # result. Verify this case without suppressing decoder failures.
+            if (not duration or not options["vad_filter"] or
+                    get_speech_timestamps(audio, VadOptions(**vad_parameters))):
+                raise
+            segments, info = (), None
         # Faster-whisper is lazy: consume the generator inside the measurement.
         rows = []
         for s in segments:
@@ -120,11 +124,11 @@ def transcribe_sync(path, model_name, options):
     return {
         "text": text,
         "segments": rows,
-        "language": info.language,
-        "language_probability": info.language_probability,
+        "language": info.language if info else None,
+        "language_probability": info.language_probability if info else None,
         "duration": duration,
-        "duration_after_vad": info.duration_after_vad,
-        "detected_speech_seconds": info.duration_after_vad,
+        "duration_after_vad": info.duration_after_vad if info else 0.0,
+        "detected_speech_seconds": info.duration_after_vad if info else 0.0,
         "speech_seconds": speech_seconds,
         "processing_seconds": processing_seconds,
         "load_seconds": load_seconds,

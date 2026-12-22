@@ -242,7 +242,12 @@ async def embeddings(
                         raise HTTPException(413, "Audio file exceeds 256 MiB")
                     dest.write(chunk)
             async with _model_lock:
-                return await asyncio.to_thread(embed_audio, path, rows)
+                try:
+                    return await asyncio.to_thread(embed_audio, path, rows)
+                finally:
+                    # Release unused blocks from long turns before Ollama runs.
+                    if DEVICE == "cuda":
+                        torch.cuda.empty_cache()
         except HTTPException:
             raise
         except Exception as exc:

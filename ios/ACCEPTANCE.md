@@ -128,3 +128,17 @@ The later `f19048e` diagnostics and ambiguous-response reconciliation passed loc
 Tuna had 22 recording histories before the new iPhone contact at 22:10:14. The phone reported a sync at 22:10:20 with zero pending and zero failures. The library rose to 23 histories and remained there as the summary queue drained from one to zero. The newest recording showed ready, 27 seconds of audio, 22 seconds of detected speech and speakers ready. This supports delivery of one new recording without the Mac gateway. The recording row does not carry a gateway ID.
 
 The phone's separate To verify counter was not observed for this clip. Screen state, manual interaction, content accuracy and playback were not independently checked. Keep the recording. This trial does not establish locked or minimized delivery.
+
+### December 22 · Locked before capture on 34a04c6
+
+**No delivery observed within about 20 minutes.** The owner confirmed locking before capture and estimated the stop around 22:34 Eastern. The server was checked before asking for an unlock. The Mac remained at 21 receipts with no Pocket contact since 22:08:36 and no sync since 22:00:30. USB checks showed no iPhone.
+
+| Time (Eastern) | Tuna observation |
+| --- | --- |
+| 22:34 | 23 histories. The iPhone's zero pending count was from 22:28:18, before capture. |
+| 22:40:17 | Fresh iPhone heartbeat, pending count unreported, zero failures. Last sync stayed at 22:26:39 and Pocket contact at 22:28:14. |
+| 22:55 | Still 23 histories and no queued processing. Requested foreground recovery without Sync Now. |
+
+The installed build only sets the device contact time on a new authentication. Reusing a subscribed connection need not update that time. A missing pending count does not identify the transfer stage. A heartbeat cannot establish a completed file listing, an attempted upload or the cause of the delay. No new build was installed during the trial.
+
+Commit `b6eab1b` adds in-memory timestamps for an authenticated stop event and completed file list. It includes those events in the existing device contact timestamp without changing the age of battery readings. Signed Debug, signature verification, unsigned Release and 25 Swift check groups passed locally. Physical validation remains pending.

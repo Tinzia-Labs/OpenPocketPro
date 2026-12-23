@@ -12,7 +12,7 @@ The app follows the web library's five sections ([DESIGN_SYSTEM.md](../docs/DESI
 | Journal | Days of conversations. Filter by bookmark, participant or day. Detail has Summary and Transcript views, cited evidence that plays the original audio, split, merge, bookmark, title, regenerate and speaker correction |
 | Tasks | Open, suggested, waiting, completed and dismissed entries. A reported deadline stays separate until you set one |
 | Memory | Review (voice matches, suggested memories), Saved memories by category, and People (samples, relationship, rename, merge, delete, history) |
-| Settings | Library sign-in, appearance (saved on the server), Pocket dashboard and health checks, transfer options, processing status, offline storage, link to the web app |
+| Settings | Library sign-in, appearance (saved on the server), Pocket dashboard and health checks, transfer options, AI Providers, Processing Studio, offline storage and advanced administration |
 
 Search uses `POST /api/search` with participant ID and inclusive dates. The app reads the API in [docs/API.md](../docs/API.md) and adds no server endpoints. `ios/Pocket/tokens.json` is a copy of `lab/static/tokens.json`. The test suite fails if they differ.
 
@@ -41,7 +41,9 @@ For a file submitted to a background session **while the app is already in the b
 
 Today lists conversations in capture order in the server’s time zone. Follow-ups use the current task state from the organizer. Completed and dismissed tasks leave this list. Tap a follow-up to open its supporting transcript line. For conversations with multiple source files, use **Play original** to choose a file or tap a transcript line to play from its timestamp.
 
-The timeline, organizer (tasks and memories), people and the last 39 opened conversations share an encrypted cache. **Available offline** in Journal opens recent conversations even if they are older than the cached timeline. Offline access is read-only and refreshes when the connection returns. Search, edits, voice review, fresh audio and reprocessing require the server. Playback downloads the original to protected temporary storage and removes it on leaving the view or next launch. Regenerating a transcript reprocesses each source recording and can change conversation boundaries. The server anchors title overrides to the first source segment.
+The timeline, organizer (tasks and memories), people and the last 39 opened conversations share an encrypted cache. **Available offline** in Journal opens recent conversations even if they are older than the cached timeline. The library refreshes on reconnect. Existing task and memory edits are stored in a separate encrypted queue scoped to the server and signed-in owner. Connect once before editing offline. On reconnect, edits already reflected by the server clear automatically. Review the remaining edits under Tasks or Memory. The app compares the displayed version again before sending, but the server currently lacks conditional updates. Simultaneous writes can still race. Creating entries, search, voice review, fresh audio and reprocessing require the server. Playback downloads the original to protected temporary storage and removes it on leaving the view or next launch. Regenerating a transcript reprocesses each source recording and can change conversation boundaries. The server anchors title overrides to the first source segment.
+
+Under Settings, Processing Studio shows server stages, scheduled retries and speech warnings. Retry all includes only eligible failed recordings and preserves the original summary mode. Conversation summaries are retried separately. Review the output after a retry. A ready status can still mean no usable speech.
 
 ## Local checks
 
@@ -50,6 +52,7 @@ From the repository root with lab dependencies installed, run the following agai
 ```sh
 fixtures=$(mktemp -d)
 POCKET_TEST_RESPONSES="$fixtures" python3 -m lab.smoke
+PYTHONPATH=. python3 ios/Tests/Recovery.py
 swiftc ios/Pocket/Protocol.swift ios/Pocket/Outbox.swift ios/Pocket/OriginalAudio.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Tests/main.swift -o "$fixtures/check"
 "$fixtures/check" "$fixtures/"
 swiftc ios/Pocket/Protocol.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Pocket/Radio.swift ios/Tests/RadioState.swift -o "$fixtures/check-radio"

@@ -65,6 +65,34 @@ def check_clients(app, db, restored, key):
 
         original = (restored / key).read_bytes()
         audio = "/api/recordings/" + key + "/audio"
+        # A gateway can lose the POST response after the original is committed.
+        # Use the same two owner reads as iOS. This clone has no running worker.
+        def proven(client, digest):
+            report = client.get("/api/processing")
+            rows = report.json()["recordings"] if report.status_code == 200 else []
+            if sum(row["id"] == digest for row in rows) != 1:
+                return False
+            result = client.get(f"/api/recordings/{digest}/audio", headers={"Cache-Control": "no-cache"})
+            return result.status_code == 200 and hashlib.sha256(result.content).hexdigest() == digest
+
+        assert proven(phone, key)
+        assert not proven(phone, hashlib.sha256(b"uncommitted").hexdigest())
+        # Inject faults only into the isolated synthetic clone. Retain the
+        # original at its own path until the check finishes.
+        path = restored / key
+        saved = restored / (key + ".retained")
+        path.rename(saved)
+        try:
+            with closing(TestClient(app.app, base_url=base, raise_server_exceptions=False)) as probe:
+                probe.cookies.update(phone.cookies)
+                assert probe.get("/api/processing").is_success
+                assert not proven(probe, key)
+                for damaged in (original[:-1], original[:-1] + bytes([original[-1] ^ 1])):
+                    path.write_bytes(damaged)
+                    assert not proven(probe, key)
+        finally:
+            saved.replace(path)
+        assert proven(phone, key)
         ranges = {"Range": "bytes=1-8"}
         first = phone.get(audio, headers=ranges)
         assert first.status_code == 206 and first.content == original[1:9]
@@ -72,6 +100,8 @@ def check_clients(app, db, restored, key):
             assert db.execute("UPDATE sessions SET expires=0 WHERE token_hash=?",
                               (app.digest(phone.cookies[app.COOKIE]),)).rowcount == 1
         assert phone.get(audio, headers=ranges).status_code == 401
+        assert not proven(phone, key) and proven(web, key)
+        print("PASS · stored row plus full audio rejects absent, truncated, changed and unauthorized copies")
         assert phone.get("/api/organizer").status_code == 401
         assert phone.post("/api/entries", headers=headers, json=change).status_code == 401
         assert web.get(audio, headers=ranges).status_code == 206

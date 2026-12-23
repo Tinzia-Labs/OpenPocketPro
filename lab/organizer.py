@@ -115,15 +115,15 @@ def register(app, database, owner, groups):
         with database() as db:
             harvest(db)
             items = {r["id"]:{**dict(r),"sources":[]} for r in db.execute("""SELECT id,kind,text,state,
-                priority,due,owner,category,person,updated FROM entries
+                priority,due,owner,category,person,updated FROM library_entries
                 ORDER BY priority='high' DESC,due IS NULL,due,updated DESC""")}
             for r in db.execute("""SELECT entry,conversation,recording,e.start,ref,stated_due,c.active
-                                  FROM evidence e LEFT JOIN conversations c ON c.id=e.conversation"""):
+                                  FROM evidence e LEFT JOIN conversations c ON c.id=e.conversation WHERE e.recording IN (SELECT id FROM library_recordings) AND entry IN (SELECT id FROM library_entries)"""):
                 items[r["entry"]]["sources"].append(dict(r))
             reviews = []
             if db.execute("SELECT 1 FROM person_samples LIMIT 1").fetchone():
                 for run,key in db.execute("""SELECT d.id,d.recording_id FROM diarization_runs d
-                    WHERE d.status='ready' AND d.id=(SELECT id FROM diarization_runs
+                    WHERE d.recording_id IN (SELECT id FROM library_recordings) AND d.status='ready' AND d.id=(SELECT id FROM diarization_runs
                     WHERE recording_id=d.recording_id AND status='ready' ORDER BY created DESC LIMIT 1)"""):
                     ids = [x[0] for x in db.execute("""SELECT speaker_id FROM speaker_assignments
                         WHERE diarization_run_id=? AND person_id IS NULL""",(run,))]

@@ -61,7 +61,7 @@ def documents(db):
                 if text:
                     yield ("summary",f"{cid}:{field}:{i}",cid,title,day,ids,
                            part and part["recording"],part and part["start"],text)
-    for r in db.execute("SELECT id,name,created,captured,transcript FROM recordings WHERE transcript IS NOT NULL"):
+    for r in db.execute("SELECT id,name,created,captured,transcript FROM library_recordings WHERE transcript IS NOT NULL"):
         if r[0] not in seen:
             day = r[3][:10] if r[3] else datetime.fromtimestamp(r[2],daily.ZONE).date().isoformat()
             yield ("recording",r[0],r[0],r[1],day,[],r[0],None,r[4])
@@ -76,7 +76,7 @@ def documents(db):
     for eid,cid,recording,start in db.execute("SELECT entry,conversation,recording,start FROM evidence ORDER BY start"):
         if cid in links:
             sources.setdefault(eid,{}).setdefault(cid,(recording,start))
-    for row in db.execute("""SELECT * FROM entries WHERE state!='dismissed'
+    for row in db.execute("""SELECT * FROM library_entries WHERE state!='dismissed'
                              AND (kind='task' OR state='accepted')"""):
         eid = row["id"]
         text = " ".join(filter(None,[row["text"],row["owner"],row["due"],people.get(row["person"])]))

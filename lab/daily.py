@@ -81,7 +81,7 @@ def transcript_source(db, latest):
 
 
 def local_parts(db):
-    for rec in db.execute("SELECT * FROM recordings WHERE latest_run_id IS NOT NULL"):
+    for rec in db.execute("SELECT * FROM library_recordings WHERE latest_run_id IS NOT NULL"):
         key = rec["id"]
         base = (datetime.fromisoformat(rec["captured"]).replace(tzinfo=ZONE) if rec["captured"]
                 else datetime.fromtimestamp(rec["created"], ZONE))
@@ -350,8 +350,10 @@ def register(app, database, owner):
                     days[digest[0]]["overview"] = digest[1]
             results = [day for day in days.values() if day["items"]]
             start = max(0,offset)
-            return dict(timezone=str(ZONE), days=results[start:start+7], more=len(results)>start+7,
-                        processing=db.execute("SELECT count(*) FROM recordings WHERE status!='ready'").fetchone()[0])
+            return dict(timezone=str(ZONE),
+                        trash_revision=db.execute("SELECT revision FROM trash_state WHERE id=1").fetchone()[0],
+                        days=results[start:start+7], more=len(results)>start+7,
+                        processing=db.execute("SELECT count(*) FROM library_recordings WHERE status!='ready'").fetchone()[0])
 
     @app.get("/api/conversations/{cid}", dependencies=protected)
     def conversation(cid: str):
@@ -395,7 +397,7 @@ def register(app, database, owner):
                 r.speech_duration,r.job,r.summary_mode,length(r.transcript)>0 AS has_transcript,p.stt_model,p.llm_model,p.stt_metrics,
                 d.status AS speakers,d.error AS speaker_error,d.model_id AS diarizer,
                 json_extract(d.metrics_json,'$.embedding_error') AS embedding_error
-                FROM recordings r LEFT JOIN processing_runs p ON p.id=r.latest_run_id
+                FROM library_recordings r LEFT JOIN processing_runs p ON p.id=r.latest_run_id
                 LEFT JOIN diarization_runs d ON d.id=(SELECT id FROM diarization_runs
                 WHERE recording_id=r.id ORDER BY created DESC LIMIT 1)
                 ORDER BY r.status='ready',r.created DESC""")

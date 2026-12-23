@@ -1,6 +1,6 @@
 """Single-process private Pocket library and durable inference worker."""
 import asyncio
-from . import recovery
+from . import recovery, trash
 from . import daily, studio, organizer, search, providers
 import collections
 import hashlib
@@ -345,7 +345,7 @@ def speaker_groups(db, diarization_run_id, speaker_ids):
     people = {r["id"]: r["name"] for r in db.execute("SELECT id,name FROM people")}
     # Read profile vectors together with their owner IDs (kept out of API responses).
     profiles = {}
-    for row in db.execute("SELECT person_id,embedding_json FROM person_samples"):
+    for row in db.execute("SELECT person_id,embedding_json FROM person_samples WHERE recording_id IN (SELECT id FROM library_recordings)"):
         profiles.setdefault(row["person_id"], []).append(json.loads(row["embedding_json"]))
     profile_means = {person_id: normalized_embedding(vectors) for person_id, vectors in profiles.items()}
     result = []
@@ -671,6 +671,7 @@ async def lifespan(app):
         daily.migrate(db)
         organizer.migrate(db)
         search.migrate(db)
+        trash.migrate(db)
         # Upgrade the original single upload token in-place. Store only a hash;
         # this does not touch recordings, transcripts, summaries, or job state.
         if not db.execute("SELECT 1 FROM upload_keys LIMIT 1").fetchone():
@@ -966,7 +967,7 @@ async def upload(request: Request):
 def library(q: str = "", offset: int = 0):
     with database() as db:
         return [dict(r) for r in db.execute("""SELECT id,name,created,captured,bytes,status,error
-              FROM recordings WHERE instr(lower(name || ' ' || coalesce(transcript,'')
+              FROM library_recordings WHERE instr(lower(name || ' ' || coalesce(transcript,'')
               || ' ' || coalesce(summary,'')),lower(?)) ORDER BY coalesce(captured, strftime('%Y-%m-%dT%H:%M:%S',created,'unixepoch')) DESC,
               created DESC LIMIT 50 OFFSET ?""",
               (q, max(0, offset)))]
@@ -975,7 +976,7 @@ def library(q: str = "", offset: int = 0):
 @app.get("/api/recordings/{key}", dependencies=[Depends(owner)])
 def detail(key: str):
     with database() as db:
-        row = db.execute("SELECT * FROM recordings WHERE id=?", (key,)).fetchone()
+        row = db.execute("SELECT * FROM library_recordings WHERE id=?", (key,)).fetchone()
         segments = []
         speaker_turns = []
         if row and row["latest_run_id"]:
@@ -1036,7 +1037,7 @@ def detail(key: str):
 @app.get("/api/recordings/{key}/runs", dependencies=[Depends(owner)])
 def recording_runs(key: str):
     with database() as db:
-        exists = db.execute("SELECT 1 FROM recordings WHERE id=?", (key,)).fetchone()
+        exists = db.execute("SELECT 1 FROM library_recordings WHERE id=?", (key,)).fetchone()
         if not exists:
             raise HTTPException(404)
         return [dict(r) for r in db.execute("""SELECT id,parent_run_id,source_transcription_run_id,
@@ -1048,7 +1049,7 @@ def recording_runs(key: str):
 @app.get("/api/recordings/{key}/diarization", dependencies=[Depends(owner)])
 def diarization_history(key: str):
     with database() as db:
-        if not db.execute("SELECT 1 FROM recordings WHERE id=?", (key,)).fetchone():
+        if not db.execute("SELECT 1 FROM library_recordings WHERE id=?", (key,)).fetchone():
             raise HTTPException(404)
         return [dict(r) for r in db.execute("""SELECT id,transcript_run_id,created,completed,
             status,model_id,model_version,config_json,metrics_json,error
@@ -1061,7 +1062,7 @@ async def diarize_recording(key: str):
         raise HTTPException(503, "Local diarization is not configured")
     recording = None
     with database() as db:
-        recording = db.execute("SELECT * FROM recordings WHERE id=?", (key,)).fetchone()
+        recording = db.execute("SELECT * FROM library_recordings WHERE id=?", (key,)).fetchone()
         if not recording:
             raise HTTPException(404)
         if recording["status"] not in ("ready","failed") or db.execute(
@@ -1093,7 +1094,7 @@ def list_people():
         for person in db.execute("SELECT id,name,created FROM people ORDER BY name COLLATE NOCASE"):
             samples = [dict(row) for row in db.execute("""SELECT ps.id,ps.recording_id,r.name AS recording_name,
                 ps.diarization_run_id,ps.speaker_id,ps.created,dt.start,dt.end
-                FROM person_samples ps JOIN recordings r ON r.id=ps.recording_id
+                FROM person_samples ps JOIN library_recordings r ON r.id=ps.recording_id
                 LEFT JOIN diarization_turns dt ON dt.diarization_run_id=ps.diarization_run_id
                     AND dt.speaker_id=ps.speaker_id AND dt.ordinal=(SELECT min(d2.ordinal)
                         FROM diarization_turns d2 WHERE d2.diarization_run_id=ps.diarization_run_id
@@ -1108,7 +1109,7 @@ def list_people():
 def voices(recording: str = "", offset: int = 0):
     """Latest successful run per recording. Never return voice vectors."""
     with database() as db:
-        rows = db.execute("""SELECT d.id,d.recording_id,r.name FROM recordings r
+        rows = db.execute("""SELECT d.id,d.recording_id,r.name FROM library_recordings r
             JOIN diarization_runs d ON d.id=(SELECT id FROM diarization_runs
                 WHERE recording_id=r.id AND status='ready' ORDER BY created DESC LIMIT 1)
             WHERE (?='' OR r.id=?) ORDER BY r.created DESC,r.id LIMIT 31 OFFSET ?""",
@@ -1156,7 +1157,7 @@ async def assign_person(request: Request):
     if not run_id or not re.fullmatch(r"SPEAKER_\d{2,3}", speaker_id) or (not name and not person_id):
         raise HTTPException(400, "Choose a diarized speaker and a person name")
     with database() as db:
-        source = db.execute("""SELECT recording_id FROM diarization_runs WHERE id=?
+        source = db.execute("""SELECT recording_id FROM diarization_runs WHERE id=? AND recording_id IN (SELECT id FROM library_recordings)
             AND status='ready'""", (run_id,)).fetchone()
         if not source:
             raise HTTPException(404, "Diarization run not found")
@@ -1309,9 +1310,13 @@ async def merge_people(person_id: str, request: Request):
 
 
 @app.get("/api/recordings/{key}/audio", dependencies=[Depends(owner)])
-def audio(key: str):
+def audio(key: str, request: Request):
     with database() as db:
-        row = db.execute("SELECT id,ext FROM recordings WHERE id=?", (key,)).fetchone()
+        # A late upload acknowledgement may still need owner-authenticated
+        # readback. It must never restore the recording.
+        row = db.execute("""SELECT id,ext FROM recordings WHERE id=? AND
+            (? OR id NOT IN (SELECT recording FROM recording_trash WHERE mode='recording'))""",
+            (key, request.headers.get("X-Pocket-Verify") == "1")).fetchone()
     if not row:
         raise HTTPException(404)
     return FileResponse(ROOT / row["id"], media_type=TYPES[row["ext"]])
@@ -1322,8 +1327,9 @@ def retry(key: str, full: bool = False, mode: str = "automatic", transcript_only
     if mode not in SUMMARY_MODES:
         raise HTTPException(400, "Choose a supported summary mode")
     with database() as db:
+        db.execute("BEGIN IMMEDIATE")
         models = daily.choices(db)
-        current = db.execute("SELECT transcript FROM recordings WHERE id=?",(key,)).fetchone()
+        current = db.execute("SELECT transcript FROM library_recordings WHERE id=?",(key,)).fetchone()
         if not current:
             raise HTTPException(404)
         if not current["transcript"] and not transcript_only:
@@ -1340,6 +1346,7 @@ def retry(key: str, full: bool = False, mode: str = "automatic", transcript_only
     return {"ok": True}
 
 
+trash.register(app, database, owner)
 daily.register(app, database, owner)
 studio.register(app, database, owner)
 organizer.register(app, database, owner, speaker_groups)

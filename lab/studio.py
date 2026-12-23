@@ -35,7 +35,7 @@ def snapshot(db, key, previous=None):
     """Select the current attempt, even before it becomes the published recording."""
     db.execute("BEGIN")
     r = db.execute("""SELECT name,status,error,job,latest_run_id,length(transcript)>0 AS has_text,
-                     summary IS NOT NULL AS has_summary FROM recordings WHERE id=?""", (key,)).fetchone()
+                     summary IS NOT NULL AS has_summary FROM library_recordings WHERE id=?""", (key,)).fetchone()
     if not r:
         raise HTTPException(404)
     run = db.execute("""SELECT id,status,transcription_attempts,stt_metrics
@@ -66,7 +66,7 @@ def snapshot(db, key, previous=None):
             fallback = line.pop("speaker_id")
             line["speakers"] = ids or ([fallback] if fallback else [])
             lines.append(line)
-    result = db.execute("SELECT transcript,summary FROM recordings WHERE id=?", (key,)).fetchone()
+    result = db.execute("SELECT transcript,summary FROM library_recordings WHERE id=?", (key,)).fetchone()
     summary = result["summary"]
     if summary:
         try:
@@ -129,7 +129,7 @@ def register(app, database, owner):
         if lock.locked():
             raise HTTPException(409, "Another translation is running.")
         with database() as db:
-            r = db.execute("SELECT latest_run_id,transcript IS NOT NULL FROM recordings WHERE id=?",
+            r = db.execute("SELECT latest_run_id,transcript IS NOT NULL FROM library_recordings WHERE id=?",
                            (key,)).fetchone()
             if not r or not r[1] or daily.transcript_source(db, r[0]) != source:
                 raise HTTPException(409, "Transcript changed. Reopen Studio.")

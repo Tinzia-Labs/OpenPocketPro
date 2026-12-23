@@ -2,6 +2,14 @@
 
 Tuna CT2593 is the beta. Pike remains out of scope. The MacBook session owns SwiftUI, phone tests and local evaluation. The server session owns APIs, processing, schema, deployment and web/PWA. The server is authoritative. This tracker is the shared handoff. Server acknowledgement is pending.
 
+## Release blocker · stored original integrity
+
+The isolated [receipt drill](../ios/Tests/ReceiptIntegrity.py) exposed an integrity failure in the application code corresponding to 25867db. A normal repeat upload produced one row, an intact file and the same receipt. For **both truncation and equal-length byte damage**, posting the correct bytes again returned HTTP 200 and the expected digest, yet the stored file was still corrupt. This is a disposable reproduction. There is no observation of damaged originals on Tuna.
+
+The upload handler hashes the incoming request and trusts an existing path with that name. The device treats a matching receipt as permission to remove its staged copy. Preserve Pocket originals, recovery copies and snapshots. Native playback and sharing now reject damaged content on read. They cannot fix an incorrect server acknowledgement.
+
+**Server owner** should verify the stored length and SHA-256 before acknowledging a duplicate. On mismatch preserve both copies, return an explicit recoverable failure without confirming receipt, and coordinate safe recovery. Ensure concurrent identical uploads remain idempotent. Run `PYTHONPATH=. python3 ios/Tests/ReceiptIntegrity.py` on disposable data after the fix. Independently compare stored originals with their identifiers and backups before production. No change to the server API or live data has been made by the native owner.
+
 ## Baseline and release evidence
 
 Reviewed [API](API.md), [design system](DESIGN_SYSTEM.md), [iOS handoff](IOS_HANDOFF.md), [tokens](../ios/Pocket/tokens.json), the web client and six commits since the previous Mac checkout.
@@ -15,7 +23,7 @@ Reviewed [API](API.md), [design system](DESIGN_SYSTEM.md), [iOS handoff](IOS_HAN
 | 25867db | Bounded local summaries, uncertain speech exclusion and original citation positions |
 | 370391b | Deployment, restore and repeated synthetic results |
 
-The [deployment record](TUNA_DEPLOYMENT.md) identifies 25867db. No subsequent changes under `lab/` through cff30c8. All 16 served static files matched the local bytes, including the shell, worker, manifest, icons, design tokens and JavaScript. Health returned HTTP 200. Unauthenticated processing, system, organizer and providers returned 401. The authenticated Processing page and Studio returned results. Direct SSH to Admin was unavailable before authentication. The running backend marker and all private service files still need a fresh server-side comparison. No service, credential or configuration changes were made here.
+The [deployment record](TUNA_DEPLOYMENT.md) identifies 25867db. No subsequent changes under `lab/` through 92f4450. All 16 served static files matched the local bytes, including the shell, worker, manifest, icons, design tokens and JavaScript. Health returned HTTP 200. Unauthenticated processing, system, organizer and providers returned 401. The authenticated Processing page and Studio returned results. Direct SSH to Admin was unavailable before authentication. The running backend marker and all private service files still need a fresh server-side comparison. No service, credential or configuration changes were made here.
 
 ## Client parity
 
@@ -38,6 +46,7 @@ Implemented means present in code. Tests below cover contracts and data behavior
 - 489feda added encrypted edits, server and account isolation, conflict comparison and reconciliation. Sign-out clears the read cache and hides pending changes. Returning to the same account restores them. One pending change per entry prevents local replacement. A changed or missing server entry stays pending.
 - 8a9f7d4 added the disposable restore, restart and evidence drill. 8b345ac added the frozen comparison and scoring checks.
 - cff30c8 labels uncertain speech, withheld sections and insufficient evidence. Original lines and evidence positions remain available. No changes to Pocket radio, upload ledger, branding or server APIs.
+- efa9717 tests two independent owner sessions and duplicate receipt integrity. 92f4450 verifies audio SHA-256 for native playback, voice samples and sharing using the existing download.
 
 ## Live processing investigation
 
@@ -56,9 +65,11 @@ Two other histories showed a later one-second clip with four transcription failu
 | Check | Result on the Mac |
 | --- | --- |
 | Python regression suite | 424 passed, including three scoring tests |
-| Swift executable checks | 19 pass groups including real API-shaped synthetic fixtures, token parity, malformed queue data, interrupted staging, bad receipts, recovery, edits, conflicts and summary citations |
-| Builds | Unsigned arm64 Debug and Release succeeded. Release used a clean archive of cff30c8 with the repository project and bundled tokens. The managed environment needed the Swift compiler macro sandbox workaround for these invocations only. No signing settings committed |
+| Swift executable checks | 20 pass groups including API-shaped synthetic fixtures, token parity, malformed queue data, interrupted staging, bad receipts, recovery, edits, conflicts and summary citations |
+| Builds | Unsigned arm64 Debug and Release succeeded. Release used a clean archive of 92f4450 with the repository project and bundled tokens. The managed environment needed the Swift compiler macro sandbox workaround for these invocations only. No signing settings committed |
 | Lab smoke and provider smoke | Passed locally with simulated inference and test credentials. Covers logout, API denial, provider consent, replay prevention, limits, disconnect and local routing. No live egress audit |
+| Two-session synthetic client check | Passed task and memory updates in both directions, independent session expiry, logout and authenticated byte ranges |
+| Duplicate receipt drill | **Failed** on two damaged-file cases. Healthy retries passed. This standalone gate runs separately from the Python regression suite |
 | Isolated synthetic restore | Passed SQLite integrity and equality of 11 tables including users, preferences, upload keys, people, speaker assignments, entries, evidence and transcripts. Two original hashes and byte lengths passed. FTS5 rebuilt with equivalent contents and working query |
 | Interruption and repeated extraction | Startup requeued interrupted transcription and summary. Mock summary finished with expected transcript and content. Repeated extraction with unchanged cited claims preserved manual edits, dismissals and links without duplicates. Changed wording and new speaker runs remain unproven |
 

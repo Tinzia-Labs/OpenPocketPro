@@ -402,6 +402,7 @@ struct Server {
     ) async throws -> T {
         let request = try request(path, query: query, body: post, gateway: gateway)
         let (data, response) = try await Self.network.data(for: request)
+        if !gateway, (response as? HTTPURLResponse)?.statusCode == 401 { throw SessionExpired() }
         _ = try check(response)
         return try JSONDecoder().decode(type, from: data)
     }

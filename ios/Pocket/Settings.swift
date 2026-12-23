@@ -238,7 +238,7 @@ struct SettingsScreen: View {
             }.row()
             Section {
                 Link("Advanced administration ↗", destination: model.server.url)
-            } footer: { Text("Opens the web app for Processing Studio, passwords, upload keys and AI model choices.") }.row()
+            } footer: { Text("Opens the web app for passwords, upload keys and advanced administration.") }.row()
         }.screen().navigationTitle("Settings").task { await model.loadAdmin() }.refreshable { await model.loadAdmin() }
     }
     @ViewBuilder var processing: some View {
@@ -252,30 +252,16 @@ struct SettingsScreen: View {
                 "Original audio",
                 value: model.info?.audio_bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "Unreported")
             LabeledContent("Retention", value: model.info?.retention?.capitalized ?? "Unreported")
-            let attention = model.board?.attention ?? []
-            if attention.isEmpty { Label("No failed or waiting jobs", systemImage: "checkmark.circle").foregroundStyle(Pal.accent) }
-            ForEach(attention) { job in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(job.label).font(.subheadline)
-                    Text(job.status.capitalized + (job.error.map { " · " + $0 } ?? "")).font(.caption).foregroundStyle(Pal.warn)
-                    if model.board?.recordings.contains(where: { $0.id == job.id }) == true {
-                        Menu("Retry") {
-                            Button("Regenerate summary") { retry(job.id, [:]) }
-                            Button("Reprocess everything") { retry(job.id, ["full": "true"]) }
-                        }
-                    }
+            if model.isSignedIn {
+                NavigationLink {
+                    ProcessingStudio()
+                } label: {
+                    LabeledContent("Processing Studio", value: model.board.map {
+                        String($0.issues.count + $0.conversations.count) + " to review"
+                    } ?? "View jobs")
                 }
             }
         }.row()
-    }
-    func retry(_ id: String, _ query: [String: String]) {
-        Task {
-            do {
-                _ = try await model.server.get(OK.self, "/api/recordings/" + id + "/retry", query: query, post: [:])
-                note = "Queued."
-                await model.loadAdmin()
-            } catch { note = model.explain(error) }
-        }
     }
 }
 

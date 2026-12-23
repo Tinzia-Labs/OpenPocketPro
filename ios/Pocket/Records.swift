@@ -124,9 +124,16 @@ struct Account: Decodable {
 /// GET /api/processing. Unknown values stay nil and are shown as unreported.
 struct Board: Decodable {
     struct Models: Decodable { let stt, llm: String? }
-    struct Job: Decodable, Identifiable {
+    struct Job: Decodable, Identifiable, Equatable {
         let id, status: String
         let name, title, error: String?
+        let diagnostic, retry_target, summary_mode, speakers, speaker_error, job: String?
+        let has_transcript: Bool?
+        let attempts: Int?
+        let retry_at: Double?
+        var busy: Bool { !["failed", "ready"].contains(status) || speakers == "running" }
+        var stage: String { speakers == "running" ? "Analyzing speakers" : status.capitalized }
+        var needsAttention: Bool { status != "ready" || diagnostic != nil || speakers == "failed" || busy }
         var label: String { name ?? title ?? id }
     }
     struct Gateway: Decodable, Identifiable {
@@ -140,11 +147,33 @@ struct Board: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         models = try? c.decode(Models.self, forKey: .models)
-        recordings = (try? c.decode([Job].self, forKey: .recordings)) ?? []
-        conversations = (try? c.decode([Job].self, forKey: .conversations)) ?? []
+        recordings = try c.decode([Job].self, forKey: .recordings)
+        conversations = try c.decode([Job].self, forKey: .conversations)
         gateways = (try? c.decode([Gateway].self, forKey: .gateways)) ?? []
     }
-    var attention: [Job] { (recordings + conversations).filter { $0.status != "ready" } }
+    struct Retry: Identifiable, Equatable {
+        let job: Job
+        let path, title: String
+        let query: [String: String]
+        var id: String { path }
+    }
+    // Never infer a full retry from an unfamiliar or incomplete server response.
+    func recordingRetry(_ r: Job) -> Retry? {
+        guard r.status == "failed", !r.busy, let mode = r.summary_mode,
+            let retained = r.has_transcript, r.retry_target == (retained ? "summary" : "full")
+        else { return nil }
+        var query = ["mode": mode, "full": String(!retained)]
+        var title = retained ? "Retry summary only" : "Retry from original audio"
+        if r.job == "transcript" {
+            guard !retained else { return nil }
+            query["transcript_only"] = "true"
+            title = "Retry transcription only"
+        }
+        return Retry(job: r, path: "/api/recordings/" + r.id + "/retry", title: title, query: query)
+    }
+    var retries: [Retry] { recordings.compactMap(recordingRetry) }
+    var issues: [Job] { recordings.filter(\.needsAttention) }
+    var active: Bool { recordings.contains(where: \.busy) || conversations.contains(where: \.busy) }
 }
 
 extension String {

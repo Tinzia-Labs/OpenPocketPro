@@ -305,3 +305,23 @@ precondition(!UploadRoute.offline.retryNow(after: .other, allowCellular: true))
 precondition(!UploadRoute.other.retryNow(after: .other, allowCellular: true))
 precondition(!UploadRoute.other.retryNow(after: nil, allowCellular: true))
 print("PASS · immediate retry on a newly permitted network path, backoff on repeated path updates")
+
+let jobs = try JSONDecoder().decode(Board.self, from: Data("""
+{"recordings":[
+ {"id":"a","status":"failed","summary_mode":"business","retry_target":"summary","has_transcript":true},
+ {"id":"b","status":"failed","summary_mode":"meeting","retry_target":"full","has_transcript":false},
+ {"id":"c","status":"queued","retry_target":"full","has_transcript":false},
+ {"id":"d","status":"failed","summary_mode":"automatic","retry_target":"full","has_transcript":true},
+ {"id":"e","status":"ready","diagnostic":"Weak speech"},
+ {"id":"f","status":"failed","summary_mode":"automatic","retry_target":"full","has_transcript":false,"speakers":"running"},
+ {"id":"g","status":"ready"},
+ {"id":"h","status":"failed","summary_mode":"detailed","retry_target":"full","has_transcript":false,"job":"transcript"}],
+ "conversations":[{"id":"a","status":"failed"}]}
+""".utf8))
+precondition(jobs.retries.map { $0.job.id } == ["a", "b", "h"])
+precondition(jobs.retries[0].query == ["full":"false", "mode":"business"])
+precondition(jobs.retries[1].query == ["full":"true", "mode":"meeting"])
+precondition(jobs.retries[2].query["transcript_only"] == "true")
+precondition(jobs.active && jobs.issues.count == 7 && jobs.issues.contains { $0.id == "e" })
+reject { try JSONDecoder().decode(Board.self, from: Data(#"{"recordings":[{}],"conversations":[]}"#.utf8)) }
+print("PASS · failed recording selection, summary mode, retained transcript, diagnostic and malformed job handling")

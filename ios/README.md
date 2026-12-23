@@ -55,7 +55,7 @@ From the repository root with lab dependencies installed, run the following agai
 fixtures=$(mktemp -d)
 POCKET_TEST_RESPONSES="$fixtures" python3 -m lab.smoke
 PYTHONPATH=. python3 ios/Tests/Recovery.py
-swiftc ios/Pocket/Protocol.swift ios/Pocket/Outbox.swift ios/Pocket/OriginalAudio.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Tests/main.swift -o "$fixtures/check"
+swiftc ios/Pocket/Protocol.swift ios/Pocket/Outbox.swift ios/Pocket/OriginalAudio.swift ios/Pocket/StudioStream.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Tests/main.swift -o "$fixtures/check"
 "$fixtures/check" "$fixtures/"
 swiftc ios/Pocket/Protocol.swift ios/Pocket/Server.swift ios/Pocket/Records.swift ios/Pocket/Theme.swift ios/Pocket/Radio.swift ios/Tests/RadioState.swift -o "$fixtures/check-radio"
 "$fixtures/check-radio"

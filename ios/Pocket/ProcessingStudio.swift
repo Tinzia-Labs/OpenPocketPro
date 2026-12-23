@@ -1,6 +1,10 @@
 import SwiftUI
 
-/// Only fetch the queue while this screen is active. The board reports stages, not percentages.
+private struct StudioRecording: Hashable {
+    let id: String
+}
+
+/// Poll the queue only while visible. The selected recording uses the authenticated event stream.
 struct ProcessingStudio: View {
     @EnvironmentObject private var model: Model
     @Environment(\.scenePhase) private var phase
@@ -28,6 +32,7 @@ struct ProcessingStudio: View {
                     ForEach(board.issues) { job in
                         VStack(alignment: .leading, spacing: 8) {
                             details(job)
+                            NavigationLink("Inspect output", value: StudioRecording(id: job.id))
                             Button("Listen to original") {
                                 Task { await playback.play(model.server, job.id, 0) }
                             }.buttonStyle(.borderless)
@@ -39,6 +44,16 @@ struct ProcessingStudio: View {
                     }
                     if board.issues.isEmpty { Text("No recordings need attention.") }
                 }.row()
+                let completed = board.recordings.filter { !$0.needsAttention }
+                if !completed.isEmpty {
+                    Section {
+                        DisclosureGroup("Review completed recordings") {
+                            ForEach(completed) { job in
+                                NavigationLink(job.label, value: StudioRecording(id: job.id))
+                            }
+                        }
+                    }.row()
+                }
                 if !board.conversations.isEmpty {
                     Section("Conversation summaries") {
                         ForEach(board.conversations) { job in
@@ -57,6 +72,9 @@ struct ProcessingStudio: View {
             } else if problem == nil { ProgressView("Checking jobs…") }
         }
         .screen().navigationTitle("Processing Studio").playerBar(playback)
+        .navigationDestination(for: StudioRecording.self) { target in
+            StudioOutput(id: target.id)
+        }
         .refreshable { if !working { await reload() } }
         .task(id: phase) {
             guard phase == .active else { return }
@@ -142,5 +160,98 @@ struct ProcessingStudio: View {
             + (failed > 0 ? ". Refresh before retrying." : ". Review the output when processing finishes.")
         await reload()
         await model.refresh()
+    }
+}
+
+private struct StudioOutput: View {
+    let id: String
+    @EnvironmentObject private var model: Model
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var playback = Playback()
+    @State private var state: StudioSnapshot?
+    @State private var problem: String?
+    @State private var requestID = UUID()
+    private struct Subscription: Equatable {
+        let request: UUID
+        let phase: ScenePhase
+        let offline: Bool
+    }
+
+    var body: some View {
+        List {
+            if let problem {
+                Text(problem).foregroundStyle(Pal.warn)
+                Button("Reconnect") { requestID = UUID() }
+            }
+            if let state {
+                Section {
+                    Text(state.name).font(.headline)
+                    if state.terminal {
+                        Text(state.needsReview && state.stage == "ready" ? "Review audio" : state.stage.capitalized)
+                    }
+                    else if problem == nil { ProgressView(state.stage.capitalized) }
+                    if let warning = state.diagnostic ?? state.error {
+                        Text(warning).foregroundStyle(Pal.warn)
+                    }
+                    Button("Play original") { Task { await playback.play(model.server, id, 0) } }
+                }.row()
+                if let result = state.summary, !state.needsReview {
+                    Section("Summary") {
+                        if let summary = result.summary { Text(summary).textSelection(.enabled) }
+                        ForEach(result.sections) { section in
+                            Text(section.title).font(.headline)
+                            ForEach(section.claims) { claim in
+                                VStack(alignment: .leading) {
+                                    Text(claim.text)
+                                    if !claim.detail.isEmpty {
+                                        Text(claim.detail.joined(separator: " · ")).font(.caption)
+                                    }
+                                }
+                            }
+                        }
+                    }.row()
+                }
+                Section("Transcript") {
+                    if state.segments.isEmpty {
+                        if let raw = state.transcript, !raw.isEmpty { Text(raw).textSelection(.enabled) }
+                        else { Text("No transcript available.") }
+                    }
+                    ForEach(state.segments) { line in
+                        Button {
+                            Task { await playback.play(model.server, id, line.start) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(clock(line.start) + " · " + state.speaker(line)).font(.caption.bold())
+                                if let uncertain = line.uncertain, uncertain != 0 {
+                                    Label("Uncertain", systemImage: "questionmark.circle").foregroundStyle(Pal.warn)
+                                }
+                                Text(line.text).foregroundStyle(Pal.ink)
+                            }
+                        }
+                    }
+                }.row()
+            } else if problem == nil { ProgressView("Connecting to Studio…") }
+        }
+        .screen().navigationTitle("Recording output").playerBar(playback)
+        .task(id: Subscription(request: requestID, phase: phase, offline: model.online == false)) {
+            guard phase == .active, model.isSignedIn, model.online != false else {
+                if phase != .active { playback.stop(); state = nil }
+                if model.online == false { problem = "Offline. Updates resume on reconnect." }
+                return
+            }
+            let ticket = model.libraryID, stream = requestID
+            state = nil
+            problem = nil
+            do {
+                try await model.server.followStudio(id) { next in
+                    guard !Task.isCancelled, ticket == model.libraryID, stream == requestID else { return }
+                    state = next
+                }
+            } catch {
+                guard !Task.isCancelled, ticket == model.libraryID, stream == requestID else { return }
+                if error is SessionExpired { state = nil; playback.stop(); try? await model.signOut() }
+                problem = model.explain(error)
+            }
+        }
     }
 }

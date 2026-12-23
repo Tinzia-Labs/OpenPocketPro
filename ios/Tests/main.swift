@@ -83,6 +83,8 @@ if CommandLine.arguments.count > 1 {
     let results = try fixture(Matches.self, "search")
     precondition(results.results.first?.kind == "conversation")
     _ = try fixture(Processing.self, "processing")
+    let studio = try fixture(StudioSnapshot.self, "studio")
+    precondition(studio.terminal && !studio.segments.isEmpty && studio.summary != nil)
     precondition(
         !page.days.isEmpty && conversation.sources.count > 1 && !people.isEmpty && !voices.items.isEmpty)
     print("PASS · server timeline, multi-file conversation, people, voices, processing")
@@ -427,3 +429,31 @@ Server.restrictVerification(&readback)
 precondition(!readback.allowsCellularAccess && !readback.allowsExpensiveNetworkAccess && !readback.allowsConstrainedNetworkAccess)
 precondition(readback.cachePolicy == .reloadIgnoringLocalCacheData && readback.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
 print("PASS · legacy ledger, retained copies, independent readback and unmetered network limits")
+
+func parseStudio(_ stream: String) throws -> [StudioSnapshot] {
+    var events = StudioEvents()
+    return try stream.utf8.compactMap { try events.consume($0) }
+}
+let live = """
+: heartbeat
+
+data: {"name":"one","stage":"transcribing",
+data: "segments":[],"labels":{}}
+
+data: {"name":"one","stage":"ready","segments":[{"ordinal":0,"start":12.5,"text":"Café – 午後","speakers":["s"]}],"labels":{"s":"T"}}
+
+
+"""
+let studioEvents = try parseStudio(live.replacingOccurrences(of: "\n", with: "\r\n"))
+precondition(studioEvents.count == 2 && !studioEvents[0].terminal && studioEvents[1].terminal)
+let firstLine = studioEvents[1].segments[0]
+precondition(firstLine.text == "Café – 午後" && firstLine.start == 12.5 && studioEvents[1].speaker(firstLine) == "T")
+let partial = try parseStudio("data: {\"stage\":\"ready\"}\n")
+precondition(partial.isEmpty)
+reject { try parseStudio("data: {broken}\n\n") }
+reject { try parseStudio("event: unavailable\ndata: 404\n\n") }
+do {
+    _ = try parseStudio("event: unavailable\ndata: 401\n\n")
+    fatalError("Accepted expired Studio session")
+} catch is SessionExpired {}
+print("PASS · streamed Studio snapshots, Unicode, timestamps, speaker labels, heartbeat, truncation and expiry")

@@ -71,6 +71,8 @@ struct Conversation: Decodable {
 /// Cited summary. Only the documented sections are read; anything else is ignored.
 struct Summary: Decodable {
     let summary: String?
+    let insufficient: Bool
+    let withheld, windows: Int?
     let sections: [Section]
     struct Claim: Identifiable {
         let id = UUID()
@@ -107,6 +109,10 @@ struct Summary: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
         summary = try? c.decode(String.self, forKey: AnyKey("summary"))
+        insufficient = (try? c.decode(String.self, forKey: AnyKey("outcome"))) == "insufficient_evidence"
+        withheld = try? c.decode(Int.self, forKey: AnyKey("withheld_segments"))
+        windows = try? c.decode(Int.self, forKey: AnyKey("summary_windows"))
+        if insufficient { sections = []; return }
         sections = Self.fields.compactMap { field, title, main in
             guard let items = try? c.decode([Loose].self, forKey: AnyKey(field)) else { return nil }
             let claims = items.compactMap { item -> Claim? in

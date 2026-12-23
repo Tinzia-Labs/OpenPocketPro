@@ -363,3 +363,15 @@ func checkEdits() throws {
 }
 try checkEdits()
 print("PASS · encrypted task and memory edits, reopen, conflict, corruption and acknowledgement reconciliation")
+
+let withheldSummary = try JSONDecoder().decode(Summary.self, from: Data("""
+{"summary":"Supported","withheld_segments":2,"summary_windows":3,
+ "important_facts":[{"fact":"Supported","segment_ids":["S4"]}]}
+""".utf8))
+precondition(!withheldSummary.insufficient && withheldSummary.windows == 3 && withheldSummary.withheld == 2)
+precondition(withheldSummary.sections.first?.claims.first?.refs == ["S4"])
+let weak = try JSONDecoder().decode(Summary.self, from: Data("""
+{"outcome":"insufficient_evidence","action_items":[{"action":"Unverified"}]}
+""".utf8))
+precondition(weak.insufficient && weak.sections.isEmpty)
+print("PASS · insufficient evidence, withheld segments and original summary citation numbers")

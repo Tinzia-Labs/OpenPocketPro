@@ -351,7 +351,19 @@ struct Detail: View {
     func summary(_ item: Conversation) -> some View {
         Group {
             Section {
-                Text(item.summary.summary ?? "Waiting for a summary.").textSelection(.enabled)
+                if item.summary.insufficient {
+                    Label("Too little reliable speech to summarize. Listen to the original to check what was said.",
+                          systemImage: "exclamationmark.triangle").foregroundStyle(Pal.warn)
+                } else {
+                    Text(item.summary.summary ?? "Waiting for a summary.").textSelection(.enabled)
+                }
+                if let count = item.summary.withheld, count > 0 {
+                    Text("Uncertain segments excluded from the summary · \(count). All lines remain in Transcript.")
+                        .font(.caption).foregroundStyle(Pal.warn)
+                }
+                if let windows = item.summary.windows, windows > 1 {
+                    Text("Summarized in \(windows) parts.").font(.caption).foregroundStyle(Pal.muted)
+                }
             }.row()
             ForEach(item.summary.sections) { section in
                 Section(section.title) {
@@ -393,7 +405,7 @@ struct Detail: View {
                             Text(multiple ? wall(part.local) + " · " + clock(part.start) : clock(part.start))
                                 .monospacedDigit()
                             Text(part.who.isEmpty ? "Unidentified" : part.who.joined(separator: ", "))
-                            if part.uncertain != 0 { Image(systemName: "questionmark.circle").accessibilityLabel("Uncertain") }
+                            if part.uncertain != 0 { Label("Uncertain", systemImage: "questionmark.circle").foregroundStyle(Pal.warn) }
                         }.font(.caption.weight(.semibold)).foregroundStyle(Pal.accent)
                         Text(part.text).foregroundStyle(Pal.ink)
                         // The original line always stays visible; a translation is added beneath when saved.

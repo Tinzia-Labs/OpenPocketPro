@@ -58,7 +58,8 @@ struct Dashboard: View {
                 } else {
                     Text(model.status)
                 }
-                if let msg = model.message ?? queue.warning { Text(msg).foregroundStyle(Pal.warn) }
+                if let msg = model.message { Text(msg).foregroundStyle(Pal.warn) }
+                if let warning = queue.warning, warning != model.message { Text(warning).foregroundStyle(Pal.warn) }
                 if let d = radio.progress, radio.joinName == nil {
                     ProgressView(value: d) {
                         Text("Downloading")

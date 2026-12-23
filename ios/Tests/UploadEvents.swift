@@ -4,6 +4,17 @@ import Foundation
 @main
 struct UploadEvents {
     @MainActor static func main() async throws {
+        for status in [401, 403, 408, 413, 429, 500, 502, 503, 504] {
+            let issue = UploadIssue(status: status, interrupted: false)
+            precondition(issue.code == "UploadHTTP" + String(status))
+            precondition(issue.message.contains(String(status)))
+            precondition(issue.ambiguous == [408, 502, 503, 504].contains(status))
+        }
+        precondition(UploadIssue(status: nil, interrupted: true).code == "UploadInterrupted")
+        precondition(!UploadIssue(status: 200, interrupted: false).ambiguous)
+        precondition(UploadIssue(status: 200, interrupted: true).ambiguous)
+        precondition(UploadIssue(status: 9999, interrupted: false).code == "UploadReceiptInvalid")
+        print("PASS · upload gateway status, interruption and invalid receipts use bounded diagnostic codes")
         var callbacks = 0
         Uploads.finishAfterReport(nil) { callbacks += 1 }
         precondition(callbacks == 1)

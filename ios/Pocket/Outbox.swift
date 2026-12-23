@@ -78,6 +78,15 @@ struct Outbox {
         return next
     }
 
+    // A lost POST response is ambiguous. An owner-authorized recording row
+    // and its full, independently verified original can prove prior delivery.
+    func reconcile(_ entry: Pending, serverID: String, proof: StoredOriginal, ledger: Ledger) throws -> Ledger {
+        guard ledger.pending.first == entry, serverID == entry.hash, proof.hash == entry.hash else {
+            throw Problem.invalid
+        }
+        return try confirm(file: entry.file, receipt: serverID, ledger: ledger)
+    }
+
     func release(_ entry: Pending, proof: StoredOriginal, ledger: Ledger) throws -> Ledger {
         guard proof.hash == entry.hash, ledger.sent.contains(entry.fingerprint),
               let index = ledger.awaitingVerification.firstIndex(of: entry),

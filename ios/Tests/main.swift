@@ -327,6 +327,38 @@ func checkOutboxRecovery() throws {
 try checkOutboxRecovery()
 print("PASS · disk queue recovery, repeated launches, local corruption, receipt mismatch and deletion order")
 
+func checkLostResponse() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let disk = Outbox(folder: root)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let entry = Pending(file: UUID().uuidString + "-" + clip.filename, fingerprint: clip.identity, hash: ble.sha)
+    let next = Pending(file: UUID().uuidString + "-" + clip.filename, fingerprint: "next", hash: ble.sha)
+    let first = try disk.enqueue(ble, entry: entry, ledger: Ledger())
+    let staged = try disk.enqueue(ble, entry: next, ledger: first)
+    let download = root.appendingPathComponent("server")
+    try ble.write(to: download)
+    let valid = try Server.verifyOriginal(download, id: entry.hash, status: 200)
+    try head.write(to: download)
+    let wrong = try Server.verifyOriginal(download, id: head.sha, status: 200)
+    reject { try disk.reconcile(entry, serverID: head.sha, proof: valid, ledger: staged) }
+    reject { try disk.reconcile(entry, serverID: ble.sha, proof: wrong, ledger: staged) }
+    reject { try disk.reconcile(next, serverID: ble.sha, proof: valid, ledger: staged) }
+    let before = try disk.restore()
+    precondition(before.pending == [entry, next] && before.sent.isEmpty)
+    _ = try disk.reconcile(entry, serverID: ble.sha, proof: valid, ledger: before)
+    let after = try disk.restore()
+    precondition(after.pending == [next] && after.awaitingVerification == [entry])
+    _ = try disk.verifiedFile(entry)
+    reject { try disk.reconcile(entry, serverID: ble.sha, proof: valid, ledger: after) }
+    _ = try disk.release(entry, proof: valid, ledger: after)
+    let final = try disk.restore()
+    precondition(final.pending == [next] && final.sent == [entry.fingerprint] && final.awaitingVerification.isEmpty)
+    _ = try disk.verifiedFile(next)
+}
+try checkLostResponse()
+print("PASS · lost replies require a matching server row and original, retain later entries and survive restart")
+
 // A direct Wi-Fi/cellular handoff can keep NWPath.status satisfied throughout.
 precondition(UploadRoute.other.retryNow(after: .cellular, allowCellular: false))
 precondition(UploadRoute.cellular.retryNow(after: .other, allowCellular: true))

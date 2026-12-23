@@ -112,15 +112,35 @@ enum Tab: Int, CaseIterable, Identifiable {
             !path.isExpensive && !path.isConstrained
     }
     func verifyUploads(retry: Bool = false) {
-        guard canVerify, !verifying, !queue.ledger.awaitingVerification.isEmpty,
-              retry || Date() >= retryVerificationAfter else { return }
+        guard canVerify, !verifying, retry || Date() >= retryVerificationAfter else { return }
+        let uncertain = queue.uncertainDelivery
         if retry { held.removeAll(); retryVerificationAfter = .distantPast }
         let entries = queue.ledger.awaitingVerification.filter { !held.contains($0.file) }
-        guard !entries.isEmpty else { return }
+        guard !entries.isEmpty || uncertain != nil else { return }
         let ticket = libraryID, target = server
         verifying = true
         verificationTask = Task {
             defer { verifying = false; verificationTask = nil }
+            // During gateway backoff, check whether this exact original is already
+            // in the library. Never infer delivery from the file name or a count.
+            if let entry = uncertain {
+                do {
+                    let report = try await target.get(Board.self, "/api/processing")
+                    guard !Task.isCancelled, ticket == libraryID, canVerify else { return }
+                    if let row = report.recordings.first(where: { $0.id == entry.hash }),
+                       queue.uncertainDelivery == entry {
+                        let proof = try await target.readBack(row.id)
+                        guard !Task.isCancelled, ticket == libraryID, canVerify else { return }
+                        try queue.reconcile(entry, serverID: row.id, proof: proof, scope: target.scope)
+                    }
+                } catch is SessionExpired {
+                    if ticket == libraryID && !Task.isCancelled { try? await signOut() }
+                    return
+                } catch {
+                    // No proof. Keep the normal upload retry scheduled. A receipt
+                    // already persisted before a cleanup error remains in To verify.
+                }
+            }
             for entry in entries {
                 guard !Task.isCancelled, ticket == libraryID, canVerify else { return }
                 do {
@@ -217,7 +237,9 @@ enum Tab: Int, CaseIterable, Identifiable {
         monitor.start(queue: DispatchQueue(label: "Pocket.path"))
         Task {
             while !Task.isCancelled {
-                if canAutoSync && !radio.listening && -lastPass.timeIntervalSinceNow > 90 {
+                // An idle poll must not cancel a slow readback every 90 seconds.
+                // A recording-stop event and a user-initiated pass still take priority.
+                if canAutoSync && !verifying && !radio.listening && -lastPass.timeIntervalSinceNow > 90 {
                     // Keep the heartbeat loop free while a large file downloads.
                     automaticPass()
                 }
@@ -439,7 +461,7 @@ enum Tab: Int, CaseIterable, Identifiable {
             credential = nil
             return
         }
-        let failure = queue.warning != nil ? "UploadPending" : syncFailed ? "PocketSyncFailed" : nil
+        let failure = queue.errorCode ?? (syncFailed ? "PocketSyncFailed" : nil)
         var fields: [String: Any] = [
             "status": failure != nil ? "error" : busy ? "running" : "idle",
             "failures": queue.failures,

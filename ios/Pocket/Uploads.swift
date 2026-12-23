@@ -55,11 +55,43 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
     }
 #endif
 
+/// Only fixed categories and valid HTTP status numbers may leave this device.
+/// Never include request URLs, response bodies, file names or system error text.
+struct UploadIssue {
+    let code: String
+    let message: String
+    let ambiguous: Bool
+
+    init(status: Int?, interrupted: Bool) {
+        if let status, (400...599).contains(status) {
+            code = "UploadHTTP" + String(status)
+            ambiguous = [408, 502, 503, 504].contains(status)
+            switch status {
+            case 401, 403: message = "Upload rejected (HTTP \(status)). Check the iPhone upload key."
+            case 413: message = "Recording too large for the server or gateway (HTTP 413). Phone copy retained."
+            case 429: message = "Too many uploads (HTTP 429). The queue will retry."
+            case 502, 503, 504: message = "Upload gateway unavailable (HTTP \(status)). Phone copy retained. Retrying automatically."
+            default: message = "Upload returned HTTP \(status). Phone copy retained."
+            }
+        } else if interrupted || status == nil {
+            code = "UploadInterrupted"
+            message = "Upload interrupted. Phone copy retained. Retrying automatically."
+            ambiguous = true
+        } else {
+            code = "UploadReceiptInvalid"
+            message = "No valid upload receipt. Phone copy retained."
+            ambiguous = false
+        }
+    }
+}
+
 @MainActor final class Uploads: ObservableObject {
     static let shared = Uploads()
     @Published private(set) var ledger = Ledger()
     @Published var progress: Double?
-    @Published var warning: String?
+    @Published private(set) var warning: String?
+    private(set) var issue: UploadIssue?
+    var errorCode: String? { warning == nil ? nil : issue?.code ?? "UploadPending" }
     @Published var failures = 0
     var finished: (() -> Void)?
     var onChange: (() -> Task<Void, Never>)?
@@ -124,6 +156,7 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
         server = target
         ledger = next
         warning = nil
+        issue = nil
         failures = 0
         retryAt = .distantPast
         loaded = true
@@ -137,6 +170,25 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
     func release(_ entry: Pending, proof: StoredOriginal, scope: String) throws {
         guard loaded, scope == server.scope else { throw Problem.disconnected }
         ledger = try outbox.release(entry, proof: proof, ledger: ledger)
+    }
+    var uncertainDelivery: Pending? {
+        guard loaded, active == nil, !starting, issue?.ambiguous == true else { return nil }
+        return ledger.pending.first
+    }
+    func reconcile(_ entry: Pending, serverID: String, proof: StoredOriginal, scope: String) throws {
+        // A retry can start or finish while the owner session is reading the file.
+        guard scope == server.scope, uncertainDelivery == entry else { return }
+        ledger = try outbox.reconcile(entry, serverID: serverID, proof: proof, ledger: ledger)
+        accepted()
+        lastReport = onChange?()
+        try release(entry, proof: proof, scope: scope)
+    }
+    private func accepted() {
+        warning = nil
+        issue = nil
+        failures = 0
+        retryAt = .distantPast
+        Task { await drain() }
     }
     func recordEmptySync() throws {
         var next = ledger
@@ -192,8 +244,9 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
             task.resume()
         } catch { failed(error) }
     }
-    func failed(_ error: Error) {
-        warning = (error as? Problem)?.message ?? "Upload pending. Check connectivity and local storage."
+    private func failed(_ error: Error, issue: UploadIssue? = nil) {
+        self.issue = issue
+        warning = issue?.message ?? (error as? Problem)?.message ?? "Upload pending. Check connectivity and local storage."
         failures += 1
         let delay = min(600.0, 15 * pow(2.0, Double(min(6, failures - 1))))
         retryAt = Date().addingTimeInterval(delay)
@@ -212,10 +265,15 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
             _ = try server.check(response)
             let receipt = try JSONDecoder().decode(Receipt.self, from: data)
             ledger = try outbox.confirm(file: file, receipt: receipt.id, ledger: ledger)
-            warning = nil
-            failures = 0
-            retryAt = .distantPast
-            Task { await drain() }
-        } catch { failed(error) }
+            accepted()
+        } catch {
+            let status = (response as? HTTPURLResponse)?.statusCode
+            // A local write failure after a valid reply is not a gateway failure.
+            if !interrupted, let status, (200..<300).contains(status), !(error is DecodingError || error is Problem) {
+                failed(error)
+            } else {
+                failed(error, issue: UploadIssue(status: status, interrupted: interrupted))
+            }
+        }
     }
 }

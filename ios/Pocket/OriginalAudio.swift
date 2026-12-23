@@ -18,17 +18,31 @@ extension Server {
     }
 
     func exportOriginal(_ part: Conversation.Part) async throws -> URL {
-        let request = try originalRequest(part.recording)
+        try await verifiedOriginal(part.recording, name: part.file)
+    }
+
+    static func verifyOriginal(_ file: URL, id: String, status: Int) throws {
+        guard status == 200, try Data(contentsOf: file, options: .mappedIfSafe).sha == id else {
+            throw Problem("Audio integrity check failed. Keep the recording on Pocket and check the server copy.")
+        }
+    }
+
+    /// Playback and sharing both consume one complete, verified response.
+    /// The caller owns the returned file and its private temporary directory.
+    func verifiedOriginal(_ id: String, name: String = "Pocket.mp3") async throws -> URL {
+        let login = token
+        let request = try originalRequest(id)
         let (temp, response) = try await Self.network.download(for: request)
         let fm = FileManager.default
         defer { try? fm.removeItem(at: temp) }
-        let reply = try check(response)
-        let name = try Self.exportName(part.file, mime: reply.mimeType, id: part.recording)
         try Task.checkCancellation()
-        guard reply.statusCode == 200,
-              try Data(contentsOf: temp, options: .mappedIfSafe).sha == part.recording else {
-            throw Problem("Incomplete original. Please retry the download.")
+        guard !login.isEmpty, token == login, (response as? HTTPURLResponse)?.statusCode != 401 else {
+            throw SessionExpired()
         }
+        let reply = try check(response)
+        let name = try Self.exportName(name, mime: reply.mimeType, id: id)
+        try Self.verifyOriginal(temp, id: id, status: reply.statusCode)
+        guard token == login else { throw SessionExpired() }
         let folder = try Files.directory("Playback").appendingPathComponent(UUID().uuidString, isDirectory: true)
         let file = folder.appendingPathComponent(name)
         do {

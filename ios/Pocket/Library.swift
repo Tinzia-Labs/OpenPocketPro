@@ -91,7 +91,7 @@ struct RecentList: View {
         current = nil
         active = nil
         loading = false
-        if let url { try? FileManager.default.removeItem(at: url) }
+        if let url { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         url = nil
     }
     private func tick(_ seconds: Double) {
@@ -112,23 +112,12 @@ struct RecentList: View {
                     try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
                     try AVAudioSession.sharedInstance().setActive(true)
                 #endif
-                let request = try server.originalRequest(source)
-                let (temp, response) = try await Server.network.download(for: request)
-                guard ticket == generation else { return }
-                let h = try server.check(response)
-                let ext =
-                    [
-                        "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/wav": "wav", "video/mp4": "mp4",
-                        "audio/webm": "webm",
-                    ][h.mimeType ?? ""] ?? "mp3"
-                let local = try Files.directory("Playback").appendingPathComponent(
-                    UUID().uuidString + "." + ext)
-                try FileManager.default.moveItem(at: temp, to: local)
+                let local = try await server.verifiedOriginal(source)
+                guard ticket == generation, !Task.isCancelled else {
+                    try? FileManager.default.removeItem(at: local.deletingLastPathComponent())
+                    return
+                }
                 url = local
-                #if os(iOS)
-                    try FileManager.default.setAttributes(
-                        [.protectionKey: FileProtectionType.complete], ofItemAtPath: local.path)
-                #endif
                 let item = AVPlayer(url: local)
                 observer = item.addPeriodicTimeObserver(
                     forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
@@ -139,7 +128,7 @@ struct RecentList: View {
                 current = source
             } catch {
                 if ticket == generation {
-                    warning = "Audio unavailable. Check your connection and sign in again."
+                    warning = (error as? Problem)?.message ?? "Audio unavailable. Check your connection and sign in again."
                 }
                 return
             }

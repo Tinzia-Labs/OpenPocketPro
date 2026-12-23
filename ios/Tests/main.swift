@@ -375,3 +375,18 @@ let weak = try JSONDecoder().decode(Summary.self, from: Data("""
 """.utf8))
 precondition(weak.insufficient && weak.sections.isEmpty)
 print("PASS · insufficient evidence, withheld segments and original summary citation numbers")
+
+func checkOriginalIntegrity() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let audio = Data("ID3-test-audio".utf8)
+    try audio.write(to: file)
+    try Server.verifyOriginal(file, id: audio.sha, status: 200)
+    reject { try Server.verifyOriginal(file, id: audio.sha, status: 206) }
+    try Data(audio.dropLast()).write(to: file)
+    reject { try Server.verifyOriginal(file, id: audio.sha, status: 200) }
+    try (audio.dropLast() + Data([1])).write(to: file)
+    reject { try Server.verifyOriginal(file, id: audio.sha, status: 200) }
+}
+try checkOriginalIntegrity()
+print("PASS · playback and export reject partial responses, truncation and equal-length damage")

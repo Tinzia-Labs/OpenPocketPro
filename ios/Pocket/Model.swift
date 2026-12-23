@@ -374,6 +374,17 @@ enum Tab: Int, CaseIterable, Identifiable {
         message = nil
         requested = nil
     }
+    func changeSource(_ id: String, mode: String) async throws {
+        guard isSignedIn, online != false, ["transcript", "recording", "restore"].contains(mode),
+              id.count == 64, id.allSatisfy({ $0.isHexDigit && $0.isASCII }) else { throw Problem.invalid }
+        let ticket = libraryID
+        let restoring = mode == "restore"
+        let response = try await server.get(OK.self, "/api/recordings/" + id + (restoring ? "/restore" : "/trash"),
+                                            query: restoring ? [:] : ["mode": mode], post: [:])
+        guard response.ok, ticket == libraryID else { throw CancellationError() }
+        try clearOffline()
+        await refresh()
+    }
     func clearOffline() throws {
         defer { libraryID = library.generation }
         resetLibraryViews()
@@ -407,9 +418,18 @@ enum Tab: Int, CaseIterable, Identifiable {
         let target = server
         let ticket = library.generation
         do {
+            let prior = page ?? (try? JSONDecoder().decode(Page.self, from: target.cache.read("/api/timeline").0))
             let (p, stamp) = try await library.load(
                 Page.self, from: target, path: "/api/timeline", cacheOnly: online == false)
             guard ticket == library.generation, isSignedIn else { return }
+            // A removal on another client can change several split or merged
+            // conversations. Rotate the read cache without touching pending edits.
+            if stamp == nil, let version = p.trash_revision, let prior,
+               version != (prior.trash_revision ?? 0) {
+                try clearOffline()
+                refreshAgain = true
+                return
+            }
             let recovered = stamp == nil && (cached != nil || libraryError != nil)
             page = p
             cached = stamp

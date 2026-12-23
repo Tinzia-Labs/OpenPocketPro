@@ -55,6 +55,11 @@ struct Journal: View {
                     if dated { DatePicker("Date", selection: $date, displayedComponents: .date) }
                 }
             }.row()
+            if model.page?.trash_revision != nil {
+                NavigationLink { RecentlyDeleted() } label: {
+                    Label("Recently Deleted", systemImage: "trash")
+                }.disabled(model.online == false).row()
+            }
             if !library.recent.isEmpty {
                 NavigationLink { RecentList() } label: {
                     Label("Available offline (\(library.recent.count))", systemImage: "arrow.down.circle")
@@ -135,5 +140,94 @@ struct Journal: View {
             self.error = model.explain(error)
             if replace { filtered = [] }
         }
+    }
+}
+
+private struct RemovedSource: Identifiable, Decodable {
+    let id, name, mode: String
+    let deleted: Double
+}
+
+struct DeleteSource: View {
+    @EnvironmentObject private var model: Model
+    let id: String
+    let name: String
+    var hasText = true
+    @State private var choice: String?
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        Menu {
+            if hasText {
+                Button("Delete transcript only", role: .destructive) { choice = "transcript" }
+            }
+            Button("Delete recording and transcript", role: .destructive) { choice = "recording" }
+        } label: {
+            Label(working ? "Removing…" : "Delete… · " + name, systemImage: "trash")
+        }
+        .disabled(working || model.online == false)
+        .alert("Delete from " + name + "?", isPresented: Binding(
+            get: { choice != nil }, set: { if !$0 { choice = nil } }
+        ), presenting: choice) { mode in
+            Button(mode == "recording" ? "Delete recording and transcript" : "Delete transcript only", role: .destructive) {
+                working = true
+                Task {
+                    defer { working = false }
+                    do { try await model.changeSource(id, mode: mode) }
+                    catch { problem = model.explain(error) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { mode in
+            Text((mode == "recording" ? "Audio moves to Recently Deleted. " : "Audio stays playable. ")
+                 + "Text and summaries are removed across all conversations using this file. Pocket originals stay on the recorder. Restore from Journal → Recently Deleted.")
+        }
+        if let problem { Text(problem).foregroundStyle(Pal.warn) }
+    }
+}
+
+private struct RecentlyDeleted: View {
+    @EnvironmentObject private var model: Model
+    @StateObject private var playback = Playback()
+    @State private var removed: [RemovedSource]?
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        List {
+            if let problem { Text(problem).foregroundStyle(Pal.warn) }
+            if let removed {
+                if removed.isEmpty { Text("Nothing deleted.") }
+                ForEach(removed) { source in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(source.name).font(.headline)
+                        Text(source.mode == "transcript" ? "Transcript only" : "Recording and transcript")
+                        Text(Date(timeIntervalSince1970: source.deleted).formatted()).font(.caption)
+                        if source.mode == "transcript" {
+                            Button("Play original") { Task { await playback.play(model.server, source.id, 0) } }
+                        }
+                        Button("Restore") {
+                            working = true
+                            playback.stop()
+                            Task {
+                                defer { working = false }
+                                do { try await model.changeSource(source.id, mode: "restore") }
+                                catch { problem = model.explain(error) }
+                            }
+                        }
+                    }.buttonStyle(.borderless).disabled(working).row()
+                }
+            } else if problem == nil { ProgressView() }
+        }
+        .screen().navigationTitle("Recently Deleted").playerBar(playback)
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        problem = nil
+        do { removed = try await model.server.get([RemovedSource].self, "/api/trash") }
+        catch { problem = model.explain(error) }
     }
 }

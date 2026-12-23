@@ -27,6 +27,7 @@ extension Server {
     }
 
     static func restrictVerification(_ request: inout URLRequest) {
+        request.setValue("1", forHTTPHeaderField: "X-Pocket-Verify")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.allowsCellularAccess = false

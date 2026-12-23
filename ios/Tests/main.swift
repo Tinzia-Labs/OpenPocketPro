@@ -458,6 +458,7 @@ let legacyLedger = try JSONDecoder().decode(Ledger.self, from: Data(#"{"sent":["
 precondition(legacyLedger.awaitingVerification.isEmpty && !legacyLedger.needs("old"))
 var readback = URLRequest(url: origin.url)
 Server.restrictVerification(&readback)
+precondition(readback.value(forHTTPHeaderField: "X-Pocket-Verify") == "1")
 precondition(!readback.allowsCellularAccess && !readback.allowsExpensiveNetworkAccess && !readback.allowsConstrainedNetworkAccess)
 precondition(readback.cachePolicy == .reloadIgnoringLocalCacheData && readback.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
 print("PASS · legacy ledger, retained copies, independent readback and unmetered network limits")

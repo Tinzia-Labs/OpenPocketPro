@@ -372,3 +372,7 @@ Source devices, previous exports, independent tasks and confirmed memories are p
   Busy and stale actions return 409. A gateway receipt never restores an item.
 * GET /api/timeline includes trash_revision. Invalidate offline read caches
   when it changes. Preserve pending edits and the durable audio queue.
+* For pending upload verification, the signed-in owner's audio GET may use
+  `X-Pocket-Verify: 1` to read back a retained original even after removal.
+  This flag does not grant authentication. Removal is reversible and does
+  not reclaim storage or erase the underlying audio or text.

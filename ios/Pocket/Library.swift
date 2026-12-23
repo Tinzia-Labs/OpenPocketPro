@@ -430,6 +430,11 @@ struct Detail: View {
             NavigationLink("Analyze with AI provider") { AnalysisReview(source: item.id) }
             Button("Regenerate summary") { Task { await summarize() } }
             Button("Regenerate transcript") { change = .transcript }
+            if model.page?.trash_revision != nil {
+                ForEach(item.sources, id: \.recording) { source in
+                    DeleteSource(id: source.recording, name: source.file)
+                }
+            }
         }.row().disabled(offline || saving)
     }
     var dialogText: String {

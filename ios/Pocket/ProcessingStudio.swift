@@ -194,6 +194,9 @@ private struct StudioOutput: View {
                         Text(warning).foregroundStyle(Pal.warn)
                     }
                     Button("Play original") { Task { await playback.play(model.server, id, 0) } }
+                    if state.terminal && model.page?.trash_revision != nil {
+                        DeleteSource(id: id, name: state.name, hasText: !state.segments.isEmpty || !(state.transcript ?? "").isEmpty)
+                    }
                 }.row()
                 if let result = state.summary, !state.needsReview {
                     Section("Summary") {

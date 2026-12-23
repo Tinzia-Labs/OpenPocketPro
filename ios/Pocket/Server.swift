@@ -4,6 +4,7 @@ import Foundation
 import Security
 
 struct Page: Decodable {
+    let trash_revision: Int?
     let days: [Day], more: Bool, processing: Int, failed: Int?, timezone: String
 }
 struct Day: Decodable, Identifiable {

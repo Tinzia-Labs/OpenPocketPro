@@ -18,8 +18,9 @@ struct Memory: View {
             Section {
                 Picker("Memory", selection: $pane) { ForEach(Pane.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
             }.row()
+            PendingEdits(kind: "memory")
             if let cached = model.cached {
-                Label("Offline copy · " + cached.formatted() + ". Reconnect to make changes.", systemImage: "icloud.slash")
+                Label("Offline copy · " + cached.formatted() + ". Edits to existing entries are queued for review.", systemImage: "icloud.slash")
                     .foregroundStyle(Pal.warn).row()
             }
             if let error { Text(error).foregroundStyle(Pal.warn).row() }

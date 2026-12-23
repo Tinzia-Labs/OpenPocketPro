@@ -249,7 +249,7 @@ struct Offline {
     private static let catalog = "recent-v1"
     private static let limit = 39
     /// Library-wide reads kept for offline use. Conversations rotate through `limit`.
-    static let pinned = ["/api/timeline", "/api/organizer", "/api/people", "/api/preferences", "/api/system"]
+    static let pinned = ["/api/timeline", "/api/organizer", "/api/people", "/api/preferences", "/api/system", "draft-owner"]
     func file(_ path: String) -> URL { folder.appendingPathComponent(Data(path.utf8).sha) }
     func recent() -> [Recent] {
         guard let (bytes, _) = try? read(Self.catalog),

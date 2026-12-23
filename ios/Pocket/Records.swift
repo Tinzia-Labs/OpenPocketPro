@@ -1,13 +1,13 @@
 import Foundation
 
 /// Task or memory from GET /api/organizer. Write the whole object back to POST /api/entries.
-struct Item: Decodable, Identifiable, Hashable {
+struct Item: Codable, Identifiable, Hashable {
     let id, kind: String
     var text, state, priority, category: String
     var due, owner, person: String?
     let updated: Double
     let sources: [Source]
-    struct Source: Decodable, Hashable {
+    struct Source: Codable, Hashable {
         let conversation, recording, ref, stated_due: String?
         let start: Double?
         let active: Int?
@@ -194,5 +194,54 @@ extension String {
         }
         flush()
         return out
+    }
+}
+
+extension Item {
+    // Source links may be rebuilt separately. Compare every field replaced by POST /entries.
+    func matches(_ other: Item) -> Bool {
+        id == other.id && kind == other.kind && text == other.text && state == other.state
+            && priority == other.priority && category == other.category && due == other.due
+            && (owner ?? "") == (other.owner ?? "") && person == other.person
+    }
+}
+
+struct PendingEdit: Codable, Identifiable, Equatable {
+    let original, desired: Item
+    var id: String { original.id }
+    enum Status { case unchanged, applied, conflicting, unavailable }
+    func status(_ current: Item?) -> Status {
+        guard let current, current.id == id, current.kind == original.kind else { return .unavailable }
+        if current.matches(desired) { return .applied }
+        return current.updated == original.updated && current.matches(original) ? .unchanged : .conflicting
+    }
+}
+
+/// Separate from both the rotating read cache and Pocket's receipt ledger.
+struct EditQueue {
+    let storage: Offline
+    private let path = "pending-edits-v1"
+    func load() throws -> [PendingEdit] {
+        guard FileManager.default.fileExists(atPath: storage.file(path).path) else { return [] }
+        return try JSONDecoder().decode([PendingEdit].self, from: storage.read(path).0)
+    }
+    func write(_ edits: [PendingEdit]) throws {
+        if edits.isEmpty { try storage.remove(path) }
+        else { try storage.save(JSONEncoder().encode(edits), path: path) }
+    }
+    func insert(_ change: PendingEdit) throws -> [PendingEdit] {
+        var edits = try load()
+        guard !change.id.isEmpty, change.id == change.desired.id, change.original.kind == change.desired.kind,
+              !edits.contains(where: { $0.id == change.id })
+        else { throw Problem("Review the pending edit before making another change.") }
+        edits.append(change)
+        try write(edits)
+        return edits
+    }
+    func reconcile(_ items: [Item]) throws -> [PendingEdit] {
+        let edits = try load()
+        let pending = edits.filter { edit in edit.status(items.first { $0.id == edit.id }) != .applied }
+        if pending.count != edits.count { try write(pending) }
+        return pending
     }
 }

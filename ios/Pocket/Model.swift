@@ -46,6 +46,10 @@ enum Tab: Int, CaseIterable, Identifiable {
     @Published var tab = Tab.today
     @Published var searching = false
     @Published var organizer: Organizer?
+    @Published private(set) var edits = [PendingEdit]()
+    @Published private(set) var editWarning: String?
+    @Published private(set) var writing = false
+    private var editQueue: EditQueue?
     @Published var board: Board?
     @Published private(set) var failedRecordings: Int?
     @Published var account: Account?
@@ -281,6 +285,9 @@ enum Tab: Int, CaseIterable, Identifiable {
         cached = nil
         people = []
         organizer = nil
+        edits = []
+        editWarning = nil
+        editQueue = nil
         board = nil
         failedRecordings = nil
         account = nil
@@ -336,8 +343,13 @@ enum Tab: Int, CaseIterable, Identifiable {
             if let (names, _) = try? await library.load([Person].self, from: target, path: "/api/people", cacheOnly: offline),
                 fresh() { people = names }
             guard fresh() else { return }
-            if let (tasks, _) = try? await library.load(Organizer.self, from: target, path: "/api/organizer", cacheOnly: offline),
-                fresh() { organizer = tasks }
+            do {
+                let (tasks, date) = try await library.load(Organizer.self, from: target, path: "/api/organizer", cacheOnly: offline)
+                guard fresh() else { return }
+                organizer = tasks
+                try await loadEdits(target, fresh: date == nil)
+            } catch is SessionExpired { throw SessionExpired() }
+            catch { if fresh() { editWarning = explain(error) } }
             guard fresh() else { return }
             // The timeline includes failures in its processing count. Consult the jobs
             // endpoint only for nonzero counts, and only combine matching snapshots.
@@ -580,19 +592,89 @@ enum Tab: Int, CaseIterable, Identifiable {
 }
 
 extension Model {
-    /// Writes the whole entry, then re-reads the organizer. Never patch local state from a guess.
-    @discardableResult func save(_ item: Item) async -> Bool {
-        guard isSignedIn, cached == nil, online != false else {
-            message = "Reconnect to save changes."
-            return false
+    // Cache only an opaque identity bound to this login, never the account response or bearer key.
+    private func loadEdits(_ target: Server, fresh: Bool) async throws {
+        let ticket = libraryID, token = target.token
+        guard !token.isEmpty else { throw SessionExpired() }
+        if editQueue == nil {
+            let binding = Data(token.utf8).sha
+            let identity: String
+            if let (data, _) = try? target.cache.read("draft-owner"),
+                let pair = try? JSONDecoder().decode([String].self, from: data), pair.count == 2, pair[0] == binding {
+                identity = pair[1]
+            } else {
+                guard fresh else { throw Problem("Connect once to enable offline edits.") }
+                let owner = try await target.get(Account.self, "/api/account")
+                guard ticket == libraryID, token == target.token else { return }
+                identity = Data(owner.username.utf8).sha
+                try target.cache.save(JSONEncoder().encode([binding, identity]), path: "draft-owner")
+            }
+            editQueue = EditQueue(storage: Offline(namespace: "edits-" + target.scope + "-" + identity))
         }
+        guard let queue = editQueue else { return }
+        edits = try fresh ? queue.reconcile(organizer?.items ?? []) : queue.load()
+        editWarning = nil
+    }
+
+    func discard(_ edit: PendingEdit) {
+        guard !writing, let queue = editQueue else { return }
         do {
-            _ = try await server.get(Saved.self, "/api/entries", post: item.body)
+            let remaining = try queue.load().filter { $0 != edit }
+            try queue.write(remaining)
+            edits = remaining
+            editWarning = nil
+        } catch { editWarning = explain(error) }
+    }
+
+    /// The current API replaces all fields. Re-read before sending a reviewed change
+    /// and leave uncertain writes pending until the server returns the intended values.
+    @discardableResult func save(_ item: Item, replacing base: Item? = nil, reviewed: PendingEdit? = nil) async -> Bool {
+        guard isSignedIn, !writing else { message = "Sign in or wait for the current edit."; return false }
+        writing = true
+        defer { writing = false }
+        let target = server, ticket = libraryID
+        let offline = cached != nil || online == false
+        do {
+            if item.id.isEmpty {
+                guard !offline else { throw Problem("Reconnect to create an entry.") }
+                _ = try await target.get(Saved.self, "/api/entries", post: item.body)
+                guard ticket == libraryID else { return false }
+                await refresh()
+                return true
+            }
+            guard let base, let queue = editQueue else {
+                throw Problem(editWarning ?? "Refresh your library before editing.")
+            }
+            if let reviewed {
+                guard edits.contains(reviewed), reviewed.desired == item, !offline else {
+                    throw Problem("Refresh before reviewing this edit.")
+                }
+            } else {
+                edits = try queue.insert(PendingEdit(original: base, desired: item))
+            }
+            message = nil
+            if offline { return true }
+            let latest = try await target.get(Organizer.self, "/api/organizer")
+            guard ticket == libraryID, isSignedIn else { return false }
+            organizer = latest
+            let change = PendingEdit(original: base, desired: item)
+            switch change.status(latest.items.first { $0.id == item.id }) {
+            case .unavailable, .conflicting:
+                message = "The server entry changed. Review your pending edit."
+                return reviewed == nil
+            case .applied: edits = try queue.reconcile(latest.items)
+            case .unchanged:
+                let result = try await target.get(Saved.self, "/api/entries", post: item.body)
+                guard ticket == libraryID, result.id == item.id else { return false }
+            }
             await refresh()
             return true
         } catch {
+            guard ticket == libraryID else { return false }
+            if error is SessionExpired { try? await signOut(); return false }
             message = explain(error)
-            return false
+            // A failed request may have committed. Never resend it automatically.
+            return reviewed == nil && edits.contains { $0.desired == item }
         }
     }
     /// Local ISO date n days from today in the library's zone.

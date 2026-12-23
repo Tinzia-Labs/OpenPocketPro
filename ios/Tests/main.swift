@@ -325,3 +325,41 @@ precondition(jobs.retries[2].query["transcript_only"] == "true")
 precondition(jobs.active && jobs.issues.count == 7 && jobs.issues.contains { $0.id == "e" })
 reject { try JSONDecoder().decode(Board.self, from: Data(#"{"recordings":[{}],"conversations":[]}"#.utf8)) }
 print("PASS · failed recording selection, summary mode, retained transcript, diagnostic and malformed job handling")
+
+func checkEdits() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var key = ""
+    func reopen() -> EditQueue {
+        EditQueue(storage: Offline(namespace: "edits-test", root: root, readKey: { key }, writeKey: { key = $0 }))
+    }
+    for kind in ["task", "memory"] {
+        let item = try JSONDecoder().decode(Item.self, from: Data("""
+        {"id":"e1","kind":"\(kind)","updated":12.5,"text":"Original","sources":[{"recording":"f","start":4.25}]}
+        """.utf8))
+        var changed = item
+        changed.text = "Private local correction"
+        changed.state = "accepted"
+        let pending = PendingEdit(original: item, desired: changed)
+        let saved = try reopen().insert(pending)
+        let recovered = try reopen().load()
+        precondition(saved == recovered && saved == [pending])
+        let file = reopen().storage.file("pending-edits-v1")
+        let bytes = try Data(contentsOf: file)
+        precondition(bytes.range(of: Data(changed.text.utf8)) == nil)
+        reject { try reopen().insert(pending) }
+        precondition(pending.status(item) == .unchanged && pending.status(nil) == .unavailable)
+        var concurrent = item
+        concurrent.priority = "high"
+        precondition(pending.status(concurrent) == .conflicting)
+        let retained = try reopen().reconcile([concurrent])
+        precondition(retained == [pending])
+        try Data(bytes.dropLast()).write(to: file)
+        reject { try reopen().insert(pending) }
+        try bytes.write(to: file)
+        let applied = try reopen().reconcile([changed])
+        precondition(applied.isEmpty && !FileManager.default.fileExists(atPath: file.path))
+    }
+}
+try checkEdits()
+print("PASS · encrypted task and memory edits, reopen, conflict, corruption and acknowledgement reconciliation")

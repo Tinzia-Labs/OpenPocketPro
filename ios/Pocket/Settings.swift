@@ -232,7 +232,7 @@ struct SettingsScreen: View {
                     } catch { note = "Unable to clear offline copies." }
                 }
                 Text(
-                    "The latest timeline, tasks, memories, people and up to 39 opened conversations are encrypted on this phone, read-only when offline. They refresh when the connection returns. Pending recordings are stored separately."
+                    "The latest timeline, tasks, memories, people and up to 39 opened conversations are encrypted on this phone. They refresh on reconnect. Pending edits and recordings are stored separately and survive clearing this cache."
                 ).font(.caption).foregroundStyle(Pal.muted)
                 if let note { Text(note) }
             }.row()

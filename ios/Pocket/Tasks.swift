@@ -17,7 +17,7 @@ struct TaskRow: View {
     func move(_ state: String) {
         var next = item
         next.state = state
-        Task { await model.save(next) }
+        Task { await model.save(next, replacing: item) }
     }
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -84,8 +84,9 @@ struct Tasks: View {
                     ForEach(categories, id: \.self) { Text($0.capitalized).tag($0) }
                 }.pickerStyle(.menu)
             }.row()
+            PendingEdits(kind: "task")
             if let cached = model.cached {
-                Label("Offline copy · " + cached.formatted() + ". Reconnect to make changes.", systemImage: "icloud.slash")
+                Label("Offline copy · " + cached.formatted() + ". Edits to existing entries are queued for review.", systemImage: "icloud.slash")
                     .foregroundStyle(Pal.warn).row()
             }
             if let message = model.message { Text(message).foregroundStyle(Pal.warn).row() }
@@ -116,7 +117,13 @@ struct Tasks: View {
 struct ItemEditor: View {
     @EnvironmentObject var model: Model
     @Environment(\.dismiss) private var dismiss
-    @State var item: Item
+    @State private var item: Item
+    @State private var original: Item
+    init(item: Item, isNew: Bool = false) {
+        _item = State(initialValue: item)
+        _original = State(initialValue: item)
+        self.isNew = isNew
+    }
     var isNew = false
     @StateObject private var playback = Playback()
     @State private var hasDue = false
@@ -196,7 +203,9 @@ struct ItemEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { if isNew { Button("Cancel") { dismiss() } } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Saving…" : "Save") { Task { await save() } }.disabled(saving || model.cached != nil)
+                    Button(saving ? "Saving…" : model.cached == nil ? "Save" : "Queue edit") {
+                        Task { await save() }
+                    }.disabled(saving || model.writing || (isNew && model.cached != nil))
                 }
             }
             .onAppear {
@@ -217,6 +226,83 @@ struct ItemEditor: View {
         if item.kind == "memory" && ["waiting", "completed"].contains(item.state) { item.state = "accepted" }
         saving = true
         defer { saving = false }
-        if await model.save(item) { dismiss() } else { error = model.message ?? "Could not save. Check your connection." }
+        if await model.save(item, replacing: original) { dismiss() } else { error = model.message ?? "Could not save. Check your connection." }
+    }
+}
+
+struct PendingEdits: View {
+    @EnvironmentObject var model: Model
+    let kind: String
+    var body: some View {
+        let entries = model.edits.filter { $0.original.kind == kind }
+        if let note = model.editWarning { Text(note).foregroundStyle(Pal.warn).row() }
+        if !entries.isEmpty {
+            Section {
+                ForEach(entries) { edit in
+                    NavigationLink { ReviewEdit(edit: edit) } label: {
+                        VStack(alignment: .leading) {
+                            Text(edit.desired.text)
+                            Text(edit.desired.state.capitalized + " · Awaiting review").font(.caption).foregroundStyle(Pal.warn)
+                        }
+                    }
+                }
+            } header: { Text("Pending edits on this phone") }
+            footer: { Text("Changes are compared on reconnect. Review before sending to the server.") }.row()
+        }
+    }
+}
+
+private struct ReviewEdit: View {
+    @EnvironmentObject var model: Model
+    @Environment(\.dismiss) var dismiss
+    let edit: PendingEdit
+    @State private var confirmedVersion: Item?
+    @State private var discarding = false
+    var body: some View {
+        let current = model.organizer?.items.first { $0.id == edit.id }
+        let offline = model.cached != nil || model.online == false
+        List {
+            version("Your pending edit", edit.desired)
+            if let current {
+                version(offline ? "Last known version" : "Server version", current)
+                if edit.status(current) == .conflicting {
+                    Text("This entry changed elsewhere. Applying your version replaces all editable fields, including changes made on the web.")
+                        .foregroundStyle(Pal.warn)
+                    version("Before your edit", edit.original)
+                }
+                Button("Apply my version") { confirmedVersion = current }
+                    .disabled(offline || model.writing || !model.edits.contains(edit))
+            } else {
+                Text("Entry unavailable. Your edit stays on this phone.").foregroundStyle(Pal.warn)
+            }
+            if let message = model.message { Text(message).foregroundStyle(Pal.warn) }
+            Button("Discard pending edit", role: .destructive) { discarding = true }.disabled(model.writing)
+        }.screen().navigationTitle("Review edit")
+            .refreshable { await model.refresh() }
+            .onChange(of: model.edits) { _, edits in if !edits.contains(edit) { dismiss() } }
+            .confirmationDialog("Replace the displayed server version?", isPresented: Binding(
+                get: { confirmedVersion != nil }, set: { if !$0 { confirmedVersion = nil } }
+            ), presenting: confirmedVersion) { base in
+                Button("Apply my version") {
+                    Task { await model.save(edit.desired, replacing: base, reviewed: edit) }
+                }
+            }
+            .confirmationDialog("Discard this local edit?", isPresented: $discarding) {
+                Button("Discard", role: .destructive) { model.discard(edit) }
+            }
+    }
+
+    private func version(_ title: String, _ item: Item) -> some View {
+        Section(title) {
+            Text(item.text).textSelection(.enabled)
+            LabeledContent("State", value: item.state.capitalized)
+            LabeledContent("Category", value: item.category.capitalized)
+            LabeledContent("Priority", value: item.priority.capitalized)
+            LabeledContent("Due", value: item.due ?? "None")
+            LabeledContent("Owner", value: item.owner ?? "None")
+            if let id = item.person {
+                LabeledContent("Person", value: model.people.first { $0.id == id }?.name ?? "Unavailable")
+            }
+        }.row()
     }
 }

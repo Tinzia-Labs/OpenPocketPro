@@ -78,7 +78,17 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
     @Published var recording = false
     @Published var authenticated: Bool?
     @Published var enumerated: Bool?
+    // Keep battery/storage read time distinct from later activity on an
+    // authenticated link. Never retain packet contents or recording names.
     @Published var seen: Date?
+    @Published private(set) var lastStop: Date?
+    @Published private(set) var lastList: Date?
+    var lastContact: Date? { [seen, lastStop, lastList].compactMap { $0 }.max() }
+
+    func noteControl(_ kind: String, at time: Date = Date()) {
+        guard connected, authenticated == true, kind == "STO" else { return }
+        lastStop = time
+    }
     @Published var battery: Int?
     @Published var firmware: String?
     @Published var storage: String?
@@ -120,6 +130,8 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             totalMB = nil
             firmware = nil
             seen = nil
+            lastStop = nil
+            lastList = nil
             wifiFirmware = nil
             wifiPassed = nil
             speed = [:]
@@ -298,6 +310,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             return
         }
         for message in Wire.messages(value) {
+            if let kind = message.first { noteControl(kind) }
             if listening {
                 if message.first == "STA" { recording = true }
                 if message.first == "STO" {
@@ -455,6 +468,7 @@ final class Radio: NSObject, ObservableObject, @preconcurrency CBCentralManagerD
             clips.formUnion(try Wire.files(inbox, day: day))
         }
         enumerated = true
+        lastList = Date()
         return clips.sorted { $0.order < $1.order }
     }
     private func select(_ file: Clip) async throws -> Int {

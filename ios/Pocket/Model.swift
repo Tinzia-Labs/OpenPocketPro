@@ -467,7 +467,7 @@ enum Tab: Int, CaseIterable, Identifiable {
             "failures": queue.failures,
         ]
         fields["pending"] = queue.ledger.reportedPending(downloads: remaining)
-        fields["device_seen"] = radio.seen?.timeIntervalSince1970
+        fields["device_seen"] = radio.lastContact?.timeIntervalSince1970
         fields["battery"] = radio.battery
         fields["last_sync"] = queue.ledger.last?.timeIntervalSince1970
         fields["transport"] = radio.transport

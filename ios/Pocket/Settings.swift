@@ -118,6 +118,12 @@ struct Dashboard: View {
             } header: { Text("Library report") } footer: {
                 Text("Requested is set in the web app. Applied is reported by this iPhone on its next heartbeat.")
             }.row()
+            Section {
+                LabeledContent("Recording stop received", value: radio.lastStop?.formatted(date: .abbreviated, time: .standard) ?? "Not observed")
+                LabeledContent("File list received", value: radio.lastList?.formatted(date: .abbreviated, time: .standard) ?? "Not observed")
+            } header: { Text("Bluetooth activity") } footer: {
+                Text("This app session only. Pocket can be checked without receiving a stop notification. Check To upload and To verify separately.")
+            }.row()
             NavigationLink("Health & diagnostics") { Health() }.row()
             Button("Run setup again") { model.setup = true }.disabled(model.busy).row()
         }.screen().navigationTitle("Pocket").task { await model.loadAdmin() }

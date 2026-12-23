@@ -280,11 +280,40 @@ func checkOutboxRecovery() throws {
     _ = try disk.confirm(file: file, receipt: ble.sha, ledger: duplicate)
     let restarted = try disk.restore()
     precondition(restarted.sent.contains(clip.identity) && restarted.pending.map(\.file) == [second.file])
-    precondition(!FileManager.default.fileExists(atPath: target.path))
+    precondition(FileManager.default.fileExists(atPath: target.path))
+    precondition(restarted.awaitingVerification == [pending])
+    // A staging intent left behind by an earlier interruption must not authorize deletion.
+    try Files.write(payload, to: intent)
+    let awaiting = try disk.restore()
+    precondition(awaiting.awaitingVerification == [pending] && FileManager.default.fileExists(atPath: target.path))
     reject { try disk.confirm(file: file, receipt: ble.sha, ledger: restarted) }
     _ = try disk.confirm(file: second.file, receipt: ble.sha, ledger: restarted)
+    let accepted = try disk.restore()
+    precondition(accepted.pending.isEmpty && accepted.sent.count == 2)
+    precondition(accepted.awaitingVerification == [pending, second])
+    let download = root.appendingPathComponent("verified-download")
+    let damaged = Data(ble.dropLast()) + Data([ble.last! ^ 1])
+    try damaged.write(to: download)
+    reject { try Server.verifyOriginal(download, id: pending.hash, status: 200) }
+    let wrong = try Server.verifyOriginal(download, id: damaged.sha, status: 200)
+    reject { try disk.release(pending, proof: wrong, ledger: accepted) }
+    let afterDamage = try disk.restore()
+    precondition(afterDamage.awaitingVerification == [pending, second])
+    precondition(FileManager.default.fileExists(atPath: target.path))
+    try ble.write(to: download)
+    let proof = try Server.verifyOriginal(download, id: pending.hash, status: 200)
+    let oneLeft = try disk.release(pending, proof: proof, ledger: accepted)
+    precondition(!FileManager.default.fileExists(atPath: target.path))
+    precondition(oneLeft.awaitingVerification == [second])
+    reject { try disk.release(pending, proof: proof, ledger: oneLeft) }
+    // Termination after verified cleanup and before the updated ledger reached disk.
+    try disk.persist(accepted)
+    let resumable = try disk.restore()
+    precondition(!resumable.needs(pending.fingerprint))
+    let recoveredAgain = try disk.release(pending, proof: proof, ledger: resumable)
+    _ = try disk.release(second, proof: proof, ledger: recoveredAgain)
     let empty = try disk.restore()
-    precondition(empty.pending.isEmpty && empty.sent.count == 2)
+    precondition(empty.awaitingVerification.isEmpty && empty.pending.isEmpty && empty.sent.count == 2)
     // An old intent for an already acknowledged clip must never requeue it.
     try Files.write(payload, to: intent)
     try Files.write(ble, to: target)
@@ -390,3 +419,11 @@ func checkOriginalIntegrity() throws {
 }
 try checkOriginalIntegrity()
 print("PASS · playback and export reject partial responses, truncation and equal-length damage")
+
+let legacyLedger = try JSONDecoder().decode(Ledger.self, from: Data(#"{"sent":["old"],"pending":[]}"#.utf8))
+precondition(legacyLedger.awaitingVerification.isEmpty && !legacyLedger.needs("old"))
+var readback = URLRequest(url: origin.url)
+Server.restrictVerification(&readback)
+precondition(!readback.allowsCellularAccess && !readback.allowsExpensiveNetworkAccess && !readback.allowsConstrainedNetworkAccess)
+precondition(readback.cachePolicy == .reloadIgnoringLocalCacheData && readback.value(forHTTPHeaderField: "Cache-Control") == "no-cache")
+print("PASS · legacy ledger, retained copies, independent readback and unmetered network limits")

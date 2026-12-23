@@ -97,7 +97,60 @@ enum Tab: Int, CaseIterable, Identifiable {
             message = "Could not open the queue. Unlock the phone and retry."
         }
     }
+    // This is a foreground owner-session read, independent of Bluetooth and the
+    // background upload session. A failed check must never trigger another POST.
+    @Published private(set) var verifying = false
+    @Published private(set) var verificationWarning: String?
+    private var verificationTask: Task<Void, Never>?
+    private var held = Set<String>()
+    private var retryVerificationAfter = Date.distantPast
+    var canVerify: Bool {
+        let path = monitor.currentPath
+        let uploadsIdle = queue.ledger.pending.isEmpty || (queue.warning != nil && queue.progress == nil)
+        return active && isSignedIn && !busy && uploadsIdle &&
+            path.status == .satisfied && path.usesInterfaceType(.wifi) &&
+            !path.isExpensive && !path.isConstrained
+    }
+    func verifyUploads(retry: Bool = false) {
+        guard canVerify, !verifying, !queue.ledger.awaitingVerification.isEmpty,
+              retry || Date() >= retryVerificationAfter else { return }
+        if retry { held.removeAll(); retryVerificationAfter = .distantPast }
+        let entries = queue.ledger.awaitingVerification.filter { !held.contains($0.file) }
+        guard !entries.isEmpty else { return }
+        let ticket = libraryID, target = server
+        verifying = true
+        verificationTask = Task {
+            defer { verifying = false; verificationTask = nil }
+            for entry in entries {
+                guard !Task.isCancelled, ticket == libraryID, canVerify else { return }
+                do {
+                    let proof = try await target.readBack(entry.hash)
+                    guard !Task.isCancelled, ticket == libraryID, canVerify else { return }
+                    try queue.release(entry, proof: proof, scope: target.scope)
+                } catch {
+                    guard !Task.isCancelled, ticket == libraryID else { return }
+                    if error is SessionExpired {
+                        try? await signOut()
+                        return
+                    }
+                    if error is URLError {
+                        retryVerificationAfter = Date().addingTimeInterval(120)
+                        if held.isEmpty {
+                            verificationWarning = "Verification interrupted. The phone copy is safe. Retrying on Wi-Fi."
+                        }
+                        return
+                    }
+                    // Skip this file until manual review, but keep checking unrelated originals.
+                    held.insert(entry.file)
+                    verificationWarning = "Server copy unverified. " + explain(error) + " The phone copy was retained."
+                }
+            }
+            if queue.ledger.awaitingVerification.isEmpty { verificationWarning = nil }
+        }
+    }
+
     func phase(_ phase: ScenePhase) {
+        if phase != .active { verificationTask?.cancel() }
         active = phase == .active
         inBackground = phase == .background
         if active {
@@ -280,6 +333,10 @@ enum Tab: Int, CaseIterable, Identifiable {
         await refresh()
     }
     private func resetLibraryViews() {
+        verificationTask?.cancel()
+        verificationWarning = nil
+        held.removeAll()
+        retryVerificationAfter = .distantPast
         searching = false
         page = nil
         cached = nil
@@ -363,6 +420,7 @@ enum Tab: Int, CaseIterable, Identifiable {
                 fresh(), pref.appearance != appearanceRaw, Appearance(rawValue: pref.appearance) != nil {
                 appearanceRaw = pref.appearance
             }
+            if fresh(), !offline { verifyUploads() }
         } catch is CancellationError {
             return
         } catch is SessionExpired {
@@ -422,6 +480,7 @@ enum Tab: Int, CaseIterable, Identifiable {
     }
     func sync(checkOnly: Bool = false, automatic: Bool = false) async {
         guard !busy else { return }
+        verificationTask?.cancel()
         busy = true
         syncFailed = false
         lastPass = Date()
@@ -445,7 +504,7 @@ enum Tab: Int, CaseIterable, Identifiable {
                     }
                 }
             }
-            Task { await heartbeat() }
+            Task { await heartbeat(); verifyUploads() }
         }
         status = "Looking for Pocket…"
         remaining = nil
@@ -483,7 +542,8 @@ enum Tab: Int, CaseIterable, Identifiable {
                             throw Problem("Sync paused. Return to Pocket and retry.")
                         }
                         if method == .auto && !active { wifi = false }
-                        guard freeBytes > Int64(clip.seconds) * 4000 + 32_000_000 else {
+                        // Leave room for one independent server read while the staged copy is protected.
+                        guard freeBytes > Int64(clip.seconds) * 4000 + Int64(Wire.limit) + 32_000_000 else {
                             throw Problem("Free space on the phone and retry.")
                         }
                         status = wifi ? "Waiting for Pocket Wi-Fi…" : "Downloading over Bluetooth…"
@@ -583,6 +643,10 @@ enum Tab: Int, CaseIterable, Identifiable {
                 "Upload queue",
                 queue.warning != nil ? .failed : queue.ledger.pending.isEmpty ? .passed : .warning,
                 "Reconnect to the server and retry."),
+            Check(
+                "Server copy verification", verificationWarning != nil ? .warning :
+                    queue.ledger.awaitingVerification.isEmpty ? .passed : .warning,
+                "Sign in and leave the app open on unmetered Wi-Fi to check retained recordings."),
             Check(
                 "Background configuration", background ? .passed : .warning,
                 "Enable background sync. iOS decides when the app runs."),

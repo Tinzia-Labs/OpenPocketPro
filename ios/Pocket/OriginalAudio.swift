@@ -21,10 +21,35 @@ extension Server {
         try await verifiedOriginal(part.recording, name: part.file)
     }
 
-    static func verifyOriginal(_ file: URL, id: String, status: Int) throws {
-        guard status == 200, try Data(contentsOf: file, options: .mappedIfSafe).sha == id else {
-            throw Problem("Audio integrity check failed. Keep the recording on Pocket and check the server copy.")
+    @discardableResult
+    static func verifyOriginal(_ file: URL, id: String, status: Int) throws -> StoredOriginal {
+        try StoredOriginal(download: file, expected: id, status: status)
+    }
+
+    static func restrictVerification(_ request: inout URLRequest) {
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.allowsCellularAccess = false
+        request.allowsExpensiveNetworkAccess = false
+        request.allowsConstrainedNetworkAccess = false
+    }
+
+    /// Only the signed-in owner can read a recording. Never use the upload key here.
+    func readBack(_ id: String) async throws -> StoredOriginal {
+        let login = token
+        var request = try originalRequest(id)
+        Self.restrictVerification(&request)
+        let (temp, response) = try await Self.network.download(for: request)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try Task.checkCancellation()
+        guard !login.isEmpty, token == login, (response as? HTTPURLResponse)?.statusCode != 401 else {
+            throw SessionExpired()
         }
+        let reply = try check(response)
+        let proof = try Self.verifyOriginal(temp, id: id, status: reply.statusCode)
+        try Task.checkCancellation()
+        guard token == login else { throw SessionExpired() }
+        return proof
     }
 
     /// Playback and sharing both consume one complete, verified response.

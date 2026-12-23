@@ -134,6 +134,10 @@ final class TransferDelegate: NoRedirect, URLSessionDataDelegate, @unchecked Sen
         try outbox.persist(next)
         ledger = next
     }
+    func release(_ entry: Pending, proof: StoredOriginal, scope: String) throws {
+        guard loaded, scope == server.scope else { throw Problem.disconnected }
+        ledger = try outbox.release(entry, proof: proof, ledger: ledger)
+    }
     func recordEmptySync() throws {
         var next = ledger
         next.last = Date()

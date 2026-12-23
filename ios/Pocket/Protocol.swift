@@ -99,12 +99,18 @@ struct BLEBuffer {
     }
 }
 
-struct Pending: Codable {
+struct Pending: Codable, Equatable {
     let file: String, fingerprint: String, hash: String
 }
 struct Ledger: Codable {
     var pending = [Pending]()
     var sent = Set<String>()
+    // Optional on disk so an existing paired phone can load its old ledger.
+    private var readbacks: [Pending]?
+    var awaitingVerification: [Pending] {
+        get { readbacks ?? [] }
+        set { readbacks = newValue.isEmpty ? nil : newValue }
+    }
     var last: Date?
     // Before Pocket answers, we know the local queue but cannot assert an empty recorder backlog.
     func reportedPending(downloads: Int?) -> Int? {
@@ -115,7 +121,21 @@ struct Ledger: Codable {
     mutating func confirm(file: String, returned: String) throws {
         guard let index = pending.firstIndex(where: { $0.file == file }), pending[index].hash == returned
         else { throw Problem("Upload checksum mismatch. File retained.") }
-        sent.insert(pending.remove(at: index).fingerprint)
+        let entry = pending.remove(at: index)
+        sent.insert(entry.fingerprint)
+        awaitingVerification.append(entry)
         last = Date()
+    }
+}
+
+
+/// A POST receipt is never proof of the bytes stored at the destination.
+struct StoredOriginal {
+    let hash: String
+    init(download: URL, expected: String, status: Int) throws {
+        guard status == 200, try Data(contentsOf: download, options: .mappedIfSafe).sha == expected else {
+            throw Problem("Audio integrity check failed. Keep the recording on Pocket and check the server copy.")
+        }
+        hash = expected
     }
 }

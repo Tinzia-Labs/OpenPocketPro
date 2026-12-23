@@ -106,9 +106,14 @@ struct Today: View {
                 Label(model.busy ? model.status : "\(queue.ledger.pending.count) to upload",
                     systemImage: "arrow.triangle.2.circlepath")
                 if let progress = queue.progress { ProgressView(value: progress) }
+                if !queue.ledger.awaitingVerification.isEmpty {
+                    Text("\(queue.ledger.awaitingVerification.count) uploaded · awaiting verification")
+                        .foregroundStyle(Pal.warn)
+                }
+                if let warning = model.verificationWarning { Text(warning).foregroundStyle(Pal.warn) }
                 if let warning = queue.warning { Text(warning).foregroundStyle(Pal.warn) }
                 if page.processing == 0 {
-                    Text("All recordings processed").foregroundStyle(Pal.muted)
+                    Text("Processing queue empty").foregroundStyle(Pal.muted)
                 } else if let failed = model.failedRecordings {
                     Text("\(page.processing - failed) processing · \(failed) failed")
                         .foregroundStyle(failed > 0 ? Pal.warn : Pal.muted)

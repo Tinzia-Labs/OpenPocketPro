@@ -29,8 +29,9 @@ struct Outbox {
         let entry = try decoder.decode(Pending.self, from: Data(contentsOf: intentURL))
         let url = try location(entry.file)
         if ledger.sent.contains(entry.fingerprint) {
-            // Receipt committed just before termination.
-            if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+            // A stale staging intent must not delete a copy awaiting an authenticated read.
+            if !ledger.awaitingVerification.contains(where: { $0.file == entry.file }),
+                fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
         } else if ledger.needs(entry.fingerprint), fm.fileExists(atPath: url.path) {
             ledger.pending.append(entry)
             try persist(ledger)
@@ -72,9 +73,22 @@ struct Outbox {
     func confirm(file: String, receipt: String, ledger: Ledger) throws -> Ledger {
         var next = ledger
         try next.confirm(file: file, returned: receipt)
-        let url = try location(file)
+        _ = try location(file)
         try persist(next)
-        try? FileManager.default.removeItem(at: url)
+        return next
+    }
+
+    func release(_ entry: Pending, proof: StoredOriginal, ledger: Ledger) throws -> Ledger {
+        guard proof.hash == entry.hash, ledger.sent.contains(entry.fingerprint),
+              let index = ledger.awaitingVerification.firstIndex(of: entry),
+              !ledger.pending.contains(where: { $0.file == entry.file }) else { throw Problem.invalid }
+        let url = try location(entry.file)
+        // Receipt is already durable. If interrupted here, recovery repeats the read,
+        // never the upload, and can finish even after the file was removed.
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        var next = ledger
+        next.awaitingVerification.remove(at: index)
+        try persist(next)
         return next
     }
 }

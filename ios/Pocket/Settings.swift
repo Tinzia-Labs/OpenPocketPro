@@ -69,6 +69,19 @@ struct Dashboard: View {
                 if let u = queue.progress { ProgressView("Uploading", value: u) }
                 LabeledContent("To download", value: model.remaining.map(String.init) ?? "Unknown")
                 LabeledContent("To upload", value: String(queue.ledger.pending.count))
+                LabeledContent("To verify", value: String(queue.ledger.awaitingVerification.count))
+                if !queue.ledger.awaitingVerification.isEmpty {
+                    if let warning = model.verificationWarning {
+                        Text(warning).foregroundStyle(Pal.warn)
+                    }
+                    Text("This iPhone keeps each copy until it downloads and checks the server audio. Sign in and leave the app open on unmetered Wi-Fi after uploads finish.")
+                        .font(.caption).foregroundStyle(Pal.muted)
+                    if model.verifying { ProgressView("Checking server copies…") }
+                    else {
+                        Button("Verify server copies") { model.verifyUploads(retry: true) }
+                            .disabled(!model.canVerify)
+                    }
+                }
                 LabeledContent("Last sync", value: queue.ledger.last?.formatted() ?? "None")
                 LabeledContent("Server", value: model.available.map { $0 ? "Reachable" : "Unavailable" } ?? "Unchecked")
                 LabeledContent("Transfer", value: radio.progress != nil ? radio.transport ?? "Starting" : "Idle")

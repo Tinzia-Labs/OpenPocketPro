@@ -120,3 +120,11 @@ All times are Eastern. Xcode launched the signed Debug build from `34a04c6` on t
 The phone recovered from the observed upload failure and completed its independent checks. Both gateways were active. A single added entry is consistent with deduplication. No claim of exclusive iPhone delivery or byte-for-byte identity with the recorder follows from the count. Neither a new phone-only run nor new background behavior is established by this trial. The live error's upstream cause requires server logs. Preserve the original.
 
 The later `f19048e` diagnostics and ambiguous-response reconciliation passed local synthetic tests. They were absent during the observed recovery. Retest with an isolated phone, no competing gateway and a disposable slow upload. Measure the time to receipt separately from foreground verification. Repeat a server timeout with a committed file and a missing file. Confirm that only a verified, matching stored original clears a staged copy. Never inject damage on the shared beta.
+
+### December 22 · Isolated phone transfer on 34a04c6
+
+**Phone-only delivery passed.** The owner turned off Mac Bluetooth and made one short recording. USB checks before and after delivery showed no attached iPhone. The Mac gateway continued reporting to Tuna, but its last Pocket contact remained 22:08:36 Eastern, last sync 22:00:30 and local ledger 21 receipts through 22:11:13.
+
+Tuna had 22 recording histories before the new iPhone contact at 22:10:14. The phone reported a sync at 22:10:20 with zero pending and zero failures. The library rose to 23 histories and remained there as the summary queue drained from one to zero. The newest recording showed ready, 27 seconds of audio, 22 seconds of detected speech and speakers ready. This supports delivery of one new recording without the Mac gateway. The recording row does not carry a gateway ID.
+
+The phone's separate To verify counter was not observed for this clip. Screen state, manual interaction, content accuracy and playback were not independently checked. Keep the recording. This trial does not establish locked or minimized delivery.

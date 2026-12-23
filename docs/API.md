@@ -355,3 +355,20 @@ with the pairing code for GET and POST `/api/providers/link`. GET returns
 expires_in,scopes:[string],saved_at}` up to 65,536 bytes and returns
 `{ok:true}`. Keep this exchange in the helper. Never persist the link
 code or log credentials in client diagnostics.
+
+## Recently Deleted
+
+Both clients use the same owner session. POST requires X-Pocket: 1.
+These actions are reversible library changes. No cleanup timer or permanent erase.
+Source devices, previous exports, independent tasks and confirmed memories are preserved.
+
+* GET /api/trash returns an array of {id,name,mode,deleted} with Unix seconds.
+* POST /api/recordings/{id}/trash?mode=recording moves one complete source
+  and its generated text to Recently Deleted. Use mode=transcript to remove
+  the text and summaries while keeping authenticated original playback there.
+  This affects all conversations built from that source, including splits.
+* POST /api/recordings/{id}/restore returns the source to the active library.
+  Both writes return {ok:true}. Refresh the timeline after each action.
+  Busy and stale actions return 409. A gateway receipt never restores an item.
+* GET /api/timeline includes trash_revision. Invalidate offline read caches
+  when it changes. Preserve pending edits and the durable audio queue.

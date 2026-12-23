@@ -14,6 +14,8 @@ from contextlib import closing
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 from lab.smoke import MockAI, check
 
 TABLES = ("recordings", "transcript_segments", "conversations", "entries", "evidence", "users",
@@ -34,6 +36,48 @@ def originals(db, folder):
         assert path.stat().st_size == size
         assert hashlib.sha256(path.read_bytes()).hexdigest() == key
     return sizes
+
+
+def check_clients(app, db, restored, key):
+    # The restore is disposable. Never use the application's configured live service.
+    assert app.ROOT.resolve() == restored.resolve()
+    base = "https://testserver"
+    headers = {"X-Pocket": "1"}
+    with closing(TestClient(app.app, base_url=base)) as phone, closing(TestClient(app.app, base_url=base)) as web:
+        for client in (phone, web):
+            assert client.post("/api/session", json={"username": "admin", "password": "test-password-123"}).is_success
+        assert phone.cookies[app.COOKIE] != web.cookies[app.COOKIE]
+
+        def read(client, entry):
+            return next(item for item in client.get("/api/organizer").json()["items"] if item["id"] == entry)
+
+        for kind in ("task", "memory"):
+            change = {"kind": kind, "text": "Original", "state": "suggested", "priority": "normal"}
+            entry = web.post("/api/entries", headers=headers, json=change).json()["id"]
+            change = read(phone, entry)
+            change.update(text="Reviewed", state="accepted", priority="high")
+            assert phone.post("/api/entries", headers=headers, json=change).json()["id"] == entry
+            other = read(web, entry)
+            assert (other["text"], other["state"], other["priority"]) == ("Reviewed", "accepted", "high")
+            other.update(state="dismissed")
+            assert web.post("/api/entries", headers=headers, json=other).is_success
+            assert read(phone, entry)["state"] == "dismissed"
+
+        original = (restored / key).read_bytes()
+        audio = "/api/recordings/" + key + "/audio"
+        ranges = {"Range": "bytes=1-8"}
+        first = phone.get(audio, headers=ranges)
+        assert first.status_code == 206 and first.content == original[1:9]
+        with db:
+            assert db.execute("UPDATE sessions SET expires=0 WHERE token_hash=?",
+                              (app.digest(phone.cookies[app.COOKIE]),)).rowcount == 1
+        assert phone.get(audio, headers=ranges).status_code == 401
+        assert phone.get("/api/organizer").status_code == 401
+        assert phone.post("/api/entries", headers=headers, json=change).status_code == 401
+        assert web.get(audio, headers=ranges).status_code == 206
+        assert web.post("/api/logout", headers=headers).is_success
+        assert web.get(audio, headers=ranges).status_code == 401
+        print("PASS · two owner sessions, task and memory round trips, range reads, expiry and logout")
 
 
 def drill(source, restored):
@@ -100,6 +144,8 @@ def drill(source, restored):
                     row = copy.execute("SELECT status,transcript,summary FROM recordings WHERE id=?", (key,)).fetchone()
                     assert row[0] == "ready" and "zebra" in row[1] and json.loads(row[2])["summary"] == "Review requested."
         asyncio.run(restart())
+        with patch.object(app, "ROOT", restored):
+            check_clients(app, copy, restored, key)
         assert originals(copy, restored) == files
         assert snapshot(db) == expected
         print("PASS · restart requeues interrupted summary, validates transcript and summary, source unchanged")

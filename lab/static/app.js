@@ -6,6 +6,7 @@ let transcriptSegmentNodes = [], closeStudio = null
 const openStudio = id => { location.hash = "studio-"+id }
 const error = e => { $('message').textContent = e.message }
 function view(page) {
+  if (page !== 'library') for (const player of document.querySelectorAll('#list audio')) player.pause()
   if (page!=='studio' && closeStudio) { closeStudio(); closeStudio=null }
   for (const name of ['setup','login','library','detail','settings','people','jobs','studio','today','tasks','memory','preferences','devices-page']) $(name).hidden = name !== page
   if (page !== 'settings') { $('new-key').hidden = true; $('new-key').textContent = '' }
@@ -220,7 +221,7 @@ async function refresh() {
     const r = await api(base + '/' + key)
     if (seq !== generation) return
     playlist = []
-    $('chapter-actions').replaceChildren(button('Processing Studio',()=>openStudio(key)))
+    $('chapter-actions').replaceChildren(button('Processing Studio',()=>openStudio(key)),removalControls(r.id,r.name,!!r.transcript))
     $('words').classList.remove('editing')
     $('name').textContent = r.name
     $('status').textContent = recorded(r) + ' · ' + recordingStatus(r)
@@ -547,6 +548,58 @@ async function edit(id, options) {
   if (options.action==='summary') await route()
   else go('journal')
 }
+function removalControls(id,name,hasText=true) {
+  const menu=el('details')
+  menu.append(el('summary','Delete… · '+name))
+  for(const mode of hasText ? ['transcript','recording'] : ['recording']) {
+    const textOnly=mode==='transcript'
+    const title=textOnly?'Delete transcript only':'Delete recording and transcript'
+    menu.append(button(title,async()=>{
+      const scope=textOnly?'Audio stays playable.':'Audio moves to Recently Deleted too.'
+      if(!confirm(title+' for '+name+'?\n\nThis removes text and summaries across all conversations using this file. '+scope+' Pocket originals are unchanged. Restore from Journal → Recently Deleted.')) return
+      await api(base+'/'+id+'/trash?mode='+mode,{})
+      audio.pause()
+      offset=0
+      lastTimeline=null
+      go('journal')
+    }))
+  }
+  return menu
+}
+
+function recentlyDeleted() {
+  const panel=el('details',null,'digest')
+  const list=el('div')
+  panel.append(el('summary','Recently Deleted'),list)
+  panel.ontoggle=async()=>{
+    if(!panel.open){list.replaceChildren();return}
+    list.replaceChildren(el('p','Loading…'))
+    try {
+      const rows=await api('/api/trash')
+      if(!panel.isConnected||!panel.open)return
+      list.replaceChildren(el('p',rows.length?'Stored until restored. Pocket originals are unchanged.':'Nothing deleted.'))
+      for(const row of rows){
+        const item=el('section',null,'job')
+        item.append(el('strong',row.name),el('p',(row.mode==='transcript'?'Transcript only':'Recording and transcript')+' · '+new Date(row.deleted*1000).toLocaleString()))
+        if(row.mode==='transcript'){
+          const player=el('audio')
+          player.controls=true
+          player.preload='none'
+          player.src=base+'/'+row.id+'/audio'
+          item.append(player)
+        }
+        item.append(button('Restore',async()=>{
+          await api(base+'/'+row.id+'/restore',{})
+          lastTimeline=null
+          await route()
+        }))
+        list.append(item)
+      }
+    } catch(e){ list.replaceChildren(el('p',e.message)) }
+  }
+  return panel
+}
+
 async function timeline(seq) {
   const result = await api('/api/timeline?'+new URLSearchParams({q:$('search').value,offset,date:$('journal-date').value,marked:journalMode==='Bookmarks'}))
   if (seq!==generation) return
@@ -558,6 +611,7 @@ async function timeline(seq) {
   const list = $('list')
   const opened = new Set([...list.querySelectorAll('details[open]')].map(n=>n.dataset.date))
   list.replaceChildren()
+  if(result.trash_revision!=null) list.append(recentlyDeleted())
   $('timezone').textContent = result.timezone.replaceAll('_',' ')
   const first=result.days[0]
   if(first) {
@@ -652,6 +706,9 @@ async function chapter(id,seq) {
   playlist=[]
   const controls=$('chapter-actions')
   controls.replaceChildren()
+  for(const [id,name] of new Map(c.parts.map(p=>[p.recording,p.file]))) {
+    controls.append(removalControls(id,name))
+  }
   controls.append(button("Analyze with AI provider",()=>reviewAnalysis(id)))
   const split=button('Split conversation',()=>{
     $('words').classList.toggle('editing')
@@ -791,6 +848,7 @@ async function dashboard(seq,poll=false) {
       if(!runs.length)history.append(empty('No previous runs.'))
     }),history)
     if(['ready','failed'].includes(r.status) && r.speakers!=='running') {
+      card.append(removalControls(r.id,r.name,r.has_transcript))
       const group=el('div',null,'row')
       for(const [label,action] of [['Transcript','transcript'],['Speakers','diarize'],['Summary','summary'],['All','full']]) {
         if(!r.has_transcript && ['diarize','summary'].includes(action))continue

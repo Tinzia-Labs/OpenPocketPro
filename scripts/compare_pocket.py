@@ -56,6 +56,9 @@ def run(folder, models):
         with out.open("x") as f:
             json.dump(dict(input_sha256=key, model=model, model_digest=info["digest"],
                            elapsed_seconds=seconds, load_seconds=reply.get("load_duration", 0)/1e9,
+                           weights_bytes=info["size"], prompt_tokens=reply.get("prompt_eval_count"),
+                           generated_tokens=reply.get("eval_count"), eval_ns=reply.get("eval_duration"),
+                           prompt_eval_ns=reply.get("prompt_eval_duration"),
                            summary=result), f, indent=2, ensure_ascii=False)
         print(folder.name, model, "saved locally", key[:12], seconds, "seconds")
 

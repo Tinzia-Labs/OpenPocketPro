@@ -144,3 +144,41 @@ The post-deployment repeat on `25867db` measured 1.576 seconds of
 transcription time and 35.118 seconds after VAD on the same synthetic audio.
 The word error rate, speaker results, action coverage, owner spelling issue
 and five supported facts were unchanged. Latencies vary with concurrent work.
+
+## Repeatable local scoring
+
+Run `python -m scripts.score_clips` from the checkout with lab dependencies installed.
+The first run freezes local source metadata, excerpt bytes and the exact prompt and
+transcript digest in the ignored `data/comparison/cohort-v1.json`. Repeat runs reject
+drift in those files or model input hashes. Keep that manifest and all reviews
+local. To change a window, use a fresh versioned root as the argument. Never
+overwrite originals. The public synthetic transcript must match the repository
+control. Include the six-turn synthetic speaker test above and record the actual
+speaker count for each real window. Until a real multi-speaker window is confirmed,
+report that part as outstanding.
+
+Place one reviewed `review.json` under `<clip>/reviews/<system-run>/` per mode.
+No review means unscored. Include `"aligned": true` only after verifying boundaries.
+Store timestamped reference decisions locally. Keep observed and reported deadlines
+separate. Use a pair of integers for each rate, correct count followed by total.
+With no opportunities use `[0,0]`, which prints as null. Rates range from 0 to 1.
+
+- For `speech`, put the aligned and intelligible portions of both texts in
+  `reference.txt` and `hypothesis.txt` next to the review. Exclude confirmed missing
+  audio from both. The script computes word error rate with the lab tokenizer.
+  Supply `terms`, `names`, `numbers`, `dates`, `turns` (correct midpoint cluster
+  after one-to-one mapping), `speakers` (correct identities), integer
+  `followup_errors` and `confirmed_missing_seconds` (null if unknown). Never infer
+  missing audio from Bee text alone. Midpoint accuracy does not measure overlap duration.
+- For `controlled`, copy the exact `input_sha256` from the verified output.
+  Use `end-to-end` for Bee on its own transcription. Supply pairs for `claims`
+  (supported / checkable), `facts`, `actions`, `deadlines` and `memories` (correct /
+  expected), and `memory_precision` (supported / emitted). Include integer
+  `invented` and `contradictions`. Rate `usefulness` from 1 (misleading) to 3
+  (usable after correction) to 5 (ready without edits). Compare the controlled
+  summaries against the shared text, then compare end-to-end performance against
+  the original audio. Keep the results separate.
+- Record `seconds`, `peak_ram_mib` and `peak_vram_mib` only when measured.
+  Include the host, model digest, warm/cold condition and speaker count in local notes.
+  New Ollama results also capture token counts, evaluation durations and weight size.
+  Model size is not a peak memory measurement. The score command makes no inference calls.

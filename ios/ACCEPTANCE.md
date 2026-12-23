@@ -104,3 +104,19 @@ A server entry that appears only after reopening counts as recovery. Record that
 Xcode built the signed arm64 app on the MacBook. The compiled bundle identified build 3 with the AppIcon asset and contained both Download Original and AI Providers. Xcode reported OpenPocketPro running on the physical iPhone. The owner verified the five waveform bars inside the mint pocket on the Home Screen. The debugger was detached. The previous overnight test used a different build.
 
 The installed export needs a Files and share-sheet check, including a conversation with multiple originals. The installed provider page requires the matching server API. At 07:37 Eastern the live health check succeeded, but the provider route and new PWA PNG returned 404. The local web test used a disposable account. Keep deployment, registration and live synthetic inference as separate checks.
+
+## December 22 · Foreground recovery with two gateways
+
+All times are Eastern. Xcode launched the signed Debug build from `34a04c6` on the physical iPhone running iOS 27.2.1. The debugger was detached. The local signed product passed strict verification, matched the design tokens and still uses build number 3. Its Personal Team profile expires December 27 at 02:48 Eastern. Use commit and installation time to distinguish this build from December 21.
+
+| Time | Evidence |
+| --- | --- |
+| 21:24–21:25 | Three new Mac ledger entries predated the Xcode launch. The library grew from the earlier 18 to 21. |
+| 21:56–21:59 | Phone gateway online. Four pending, with failures rising from two to four. A second Bluetooth gateway also had current device readings. The owner reported Pocket busy and HTTP 502. |
+| 22:00 | A short test recording was made. The Mac ledger recorded a new 118,984-byte file. The Mac gateway reported sync at 22:00:30. At 22:00:33 the iPhone reported five pending and four failures. The owner saw downloading, then uploading. |
+| 22:01:29 | The iPhone reported a new sync time, zero pending and zero failures. The library showed 22 recording histories, no queued recordings and no queued summaries. |
+| After receipt | The owner saw **To verify** at five, then zero with the server reachable. The gateway pending field excludes this verification queue. |
+
+The phone recovered from the observed upload failure and completed its independent checks. Both gateways were active. A single added entry is consistent with deduplication. No claim of exclusive iPhone delivery or byte-for-byte identity with the recorder follows from the count. Neither a new phone-only run nor new background behavior is established by this trial. The live error's upstream cause requires server logs. Preserve the original.
+
+The later `f19048e` diagnostics and ambiguous-response reconciliation passed local synthetic tests. They were absent during the observed recovery. Retest with an isolated phone, no competing gateway and a disposable slow upload. Measure the time to receipt separately from foreground verification. Repeat a server timeout with a committed file and a missing file. Confirm that only a verified, matching stored original clears a staged copy. Never inject damage on the shared beta.

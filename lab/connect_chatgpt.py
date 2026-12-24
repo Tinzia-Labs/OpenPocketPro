@@ -15,6 +15,17 @@ import httpx
 from . import siwc
 
 
+def make_http_client():
+    try:
+        return httpx.AsyncClient(timeout=30, follow_redirects=False)
+    except ImportError as exc:
+        if "SOCKS proxy" in str(exc):
+            raise siwc.PlanError(
+                "This Mac uses a SOCKS proxy. Install httpx[socks]==0.28.1 in .venv-chatgpt."
+            ) from exc
+        raise
+
+
 def callback(client, host, finish, open_browser=False):
     class Handler(BaseHTTPRequestHandler):
         timeout = 5  # A speculative browser connection must not block the callback.
@@ -97,7 +108,7 @@ async def main():
         dest = urlsplit(args.server)
         if dest.scheme != "https" or not dest.hostname or dest.username or dest.password or dest.query or dest.fragment or dest.path not in ("", "/"):
             parser.error("Use only your own HTTPS server origin.")
-    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as http:
+    async with make_http_client() as http:
         if args.disconnect:
             try:
                 ok = await siwc.revoke(http, siwc.read(path))

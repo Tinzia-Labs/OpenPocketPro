@@ -64,7 +64,7 @@ function renderSummary(value) {
     notes.textContent = value || 'No summary yet.'
     return
   }
-  if (data.conversation_title) {
+  if (data.conversation_title && data.conversation_title !== $('name').textContent) {
     const title = document.createElement('h3')
     title.textContent = data.conversation_title
     notes.append(title)
@@ -77,6 +77,7 @@ function renderSummary(value) {
   }
   if (data.summary) {
     const summary = document.createElement('p')
+    summary.className = 'lead'
     summary.textContent = data.summary
     notes.append(summary)
   }
@@ -94,21 +95,23 @@ function renderSummary(value) {
     const list = document.createElement('ul')
     for (const item of items) {
       const li = document.createElement('li')
-      const extras = [item[main], item.owner && 'Owner: ' + item.owner,
+      const extras = [item.owner && 'Owner: ' + item.owner,
         item.due && 'Due: ' + item.due, item.context, item.kind === 'suggestion' && 'Suggested']
         .filter(Boolean)
-      li.append(document.createTextNode(extras.join(' · ')))
+      li.append(document.createTextNode(item[main] ?? ''))
+      const cited = el('span', extras.join(' · '), 'meta')
       for (const ref of (item.segment_ids || [])) {
         const number = Number(String(ref).match(/\d+/)?.[0])
         const segment = transcriptSegmentNodes[number - 1]
         if (!segment) continue
         const link = document.createElement('button')
         link.className = 'evidence-link'
-        link.textContent = 'S' + number
-        link.setAttribute('aria-label', 'Play supporting transcript segment ' + number)
+        link.textContent = audioClock(segment.start)
+        link.setAttribute('aria-label', 'Play supporting transcript line ' + number + ' at ' + link.textContent)
         link.onclick = () => segment.play ? segment.play() : seek(segment.start)
-        li.append(' ', link)
+        cited.append(' ', link)
       }
+      if (cited.childNodes.length) li.append(cited)
       list.append(li)
     }
     notes.append(heading, list)
@@ -148,7 +151,7 @@ function renderSpeakers(recording) {
     const assign = document.createElement('button')
     assign.textContent = group.person ? 'Change person' : 'Assign name'
     assign.onclick = async () => {
-      const name = prompt('Enter or choose an existing person name:')
+      const name = await ask('Who is this?', group.person?.name, (await api('/api/people')).map(p => p.name))
       if (name?.trim()) await changeSpeaker(group, {name:name.trim()})
     }
     row.append(assign)
@@ -221,7 +224,8 @@ async function refresh() {
     const r = await api(base + '/' + key)
     if (seq !== generation) return
     playlist = []
-    $('chapter-actions').replaceChildren(button('Processing Studio',()=>openStudio(key)),removalControls(r.id,r.name,!!r.transcript))
+    $('chapter-actions').replaceChildren(iconButton('wave','Processing Studio',()=>openStudio(key)),
+      menu('More',[removalControls(r.id,r.name,!!r.transcript)]))
     $('words').classList.remove('editing')
     $('name').textContent = r.name
     $('status').textContent = recorded(r) + ' · ' + recordingStatus(r)
@@ -229,6 +233,7 @@ async function refresh() {
     $('words').replaceChildren()
     transcriptSegmentNodes = []
     renderSpeakers(r)
+    voices.clear()
     $('speakers').dataset.run = r.diarization?.id || ''
     if (r.segments && r.segments.length) {
       for (const segment of r.segments) {
@@ -241,7 +246,7 @@ async function refresh() {
         jump.onclick = () => { audio.currentTime = segment.start; audio.play() }
         const text = document.createElement('span')
         text.textContent = segment.text
-        line.append(jump, text)
+        line.append(jump)
         const labels = document.createElement('small')
         labels.className = 'speaker-labels'
         for (const speakerId of segment.speaker_ids || []) {
@@ -250,7 +255,9 @@ async function refresh() {
           labels.append(document.createTextNode(label), document.createTextNode(' · '))
         }
         if (labels.childNodes.length) { labels.lastChild.remove(); line.append(labels) }
-        if (!labels.childNodes.length && r.diarization) line.append(el('small','Unidentified'))
+        if (!labels.childNodes.length && r.diarization) line.append(el('small','Unidentified','speaker-labels'))
+        paintVoice(line, labels.textContent)
+        line.append(text)
         if (segment.uncertain) {
           const flag = document.createElement('small')
           flag.textContent = 'Uncertain'
@@ -341,11 +348,12 @@ async function openPeople(seq=++generation) {
     card.className = 'person-card'
     card.id = 'person-'+person.id
     const heading = document.createElement('h2')
-    heading.textContent = `${person.name} · ${person.sample_count} voice samples`
+    heading.textContent = person.name
+    heading.append(el('span', person.sample_count + (person.sample_count === 1 ? ' voice sample' : ' voice samples'), 'meta'))
     const avatar=el('span',person.name.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase(),'avatar')
     heading.prepend(avatar)
     card.append(heading,button(d.relationships[person.id]||'Add relationship',async()=>{
-      const label=prompt('Relationship',d.relationships[person.id]||'')
+      const label=await ask('Relationship to '+person.name,d.relationships[person.id]||'')
       if(label!=null){await api('/api/people/'+person.id+'/relationship',{label});await openPeople()}
     },'plain'))
     for(const fact of d.items.filter(i=>i.kind==='memory' && i.state==='accepted' && i.person===person.id))
@@ -358,13 +366,13 @@ async function openPeople(seq=++generation) {
     const rename = document.createElement('button')
     rename.textContent = 'Rename'
     rename.onclick = async () => {
-      const name = prompt('Rename person:', person.name)
+      const name = await ask('Rename person', person.name)
       if (name?.trim()) { await api(`/api/people/${person.id}/rename`, {name:name.trim()}); await openPeople() }
     }
     const merge = document.createElement('button')
     merge.textContent = 'Merge into…'
     merge.onclick = async () => {
-      const target = prompt('Enter the existing person name to merge into:')
+      const target = await ask('Merge '+person.name+' into', '', people.filter(x => x !== person).map(x => x.name))
       const other = people.find(x => x.name.toLowerCase() === target?.trim().toLowerCase())
       if (other) { await api(`/api/people/${person.id}/merge`, {target_person_id:other.id}); await openPeople() }
       else if (target) error(Error('Choose an existing person from this list.'))
@@ -512,10 +520,10 @@ $('diarize').onclick = async () => {
 }
 setInterval(() => {
   if (document.hidden || !$('login').hidden || !$('setup').hidden) return
-  if (!$('jobs').hidden && location.hash==='#jobs' && !$('queue').querySelector('.info') && !$('queue').contains(document.activeElement)) dashboard(++generation,true).catch(error)
+  if (!$('jobs').hidden && location.hash==='#jobs' && !$('queue').querySelector('.job .info,.menu[open]') && !$('queue').contains(document.activeElement)) dashboard(++generation,true).catch(error)
   else if ((waiting || !$('library').hidden) && !$('finder').open) refresh().catch(error)
 }, 6000)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(error)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.warn) // only enables installing; the app works without it
 fetch('/api/setup/status').then(r=>r.json()).then(s=>{
   if (s.required) view('setup')
   else { view('login'); route() }
@@ -549,8 +557,9 @@ async function edit(id, options) {
   else go('journal')
 }
 function removalControls(id,name,hasText=true) {
-  const menu=el('details')
-  menu.append(el('summary','Delete… · '+name))
+  const menu=el('details',null,'removal'),face=el('summary')
+  face.append(icon('trash'),el('span','Delete…'),el('span',name,'meta'))
+  menu.append(face)
   for(const mode of hasText ? ['transcript','recording'] : ['recording']) {
     const textOnly=mode==='transcript'
     const title=textOnly?'Delete transcript only':'Delete recording and transcript'
@@ -611,18 +620,21 @@ async function timeline(seq) {
   const list = $('list')
   const opened = new Set([...list.querySelectorAll('details[open]')].map(n=>n.dataset.date))
   list.replaceChildren()
-  if(result.trash_revision!=null) list.append(recentlyDeleted())
-  $('timezone').textContent = result.timezone.replaceAll('_',' ')
+  libraryZone=result.timezone
+  $('timezone').textContent = 'Times shown in '+result.timezone.replaceAll('_',' ')
   const first=result.days[0]
   if(first) {
     const overview=el('p',first.overview||'Daily briefing pending.','side-note')
-    contextPanel('Day at a glance',el('strong',first.date),overview,
-      ...first.actions.slice(0,4).map(a=>tile(a.text,a.owner,'tasks',()=>openChapter(a.id))))
+    const kinds={decisions:'Decision',commitments:'Commitment',action_items:'Suggested action'}
+    contextPanel(dayName(first.date,true)+' at a glance',overview,
+      ...first.actions.slice(0,4).map(a=>tile(a.text,[kinds[a.kind],a.owner].filter(Boolean).join(' · '),a.kind==='decisions'?'check':'tasks',()=>openChapter(a.id))))
   }
 
   for (const day of result.days) {
-    const date = new Date(day.date+'T12:00:00')
-    list.append(el('h2',date.toLocaleDateString([], {dateStyle:'full'}),'day-heading'))
+    const name=dayName(day.date,true),full=noon(day.date).toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})
+    const title=el('h2',name,'day-heading')
+    if(/^(Today|Yesterday)$/.test(name))title.append(el('span',full,'meta'))
+    list.append(title)
     const digest = el('details',null,'digest')
     digest.dataset.date = day.date
     digest.open = opened.has(day.date)
@@ -657,7 +669,9 @@ async function timeline(seq) {
       list.append(card)
     }
   }
-  if (!result.days.length) list.append(el('p',$('search').value ? 'No matching conversations.' : 'Conversations appear here after transcription.'))
+  if (!result.days.length) list.append(empty(journalMode==='Bookmarks' ? 'No bookmarks here. Save a conversation to find it quickly.' :
+    $('search').value || $('journal-date').value ? 'No matching conversations.' : 'Conversations appear here after transcription.'))
+  if(result.trash_revision!=null) list.append(recentlyDeleted())
   $('prev').hidden = !offset
   $('next').hidden = !result.more
 }
@@ -690,6 +704,12 @@ $('find').oninput=()=>{
   const q=$('find').value.trim().toLocaleLowerCase()
   for (const s of transcriptSegmentNodes) s.node.hidden=!s.node.textContent.toLocaleLowerCase().includes(q)
 }
+// Speaker colors only help tell voices apart. The name is always shown.
+const voices=new Map()
+function paintVoice(line,name) {
+  if(!voices.has(name))voices.set(name,voices.size%4)
+  line.classList.add('voice-'+voices.get(name))
+}
 async function chapter(id,seq) {
   const c = await api(conversationAPI+id)
   if (seq!==generation) return
@@ -697,7 +717,10 @@ async function chapter(id,seq) {
   waiting = ['running','queued'].includes(c.status)
   $('detail').dataset.cid=id
   $('name').textContent=c.title
-  $('status').textContent=c.day+' · '+clock(c.start)+' · Summary '+c.status+(c.error?' · '+c.error:'')
+  const heard=[...new Set(c.parts.flatMap(p=>p.speakers))].filter(Boolean)
+  $('status').textContent=[dayName(c.day,true),clock(c.start),heard.join(', '),
+    c.status!=='ready' && 'Summary '+c.status,c.error].filter(Boolean).join(' · ')
+  voices.clear()
   $('actions').hidden=$('speaker-heading').hidden=true
   $('speakers').replaceChildren()
   $('diarization-status').textContent=''
@@ -706,28 +729,30 @@ async function chapter(id,seq) {
   playlist=[]
   const controls=$('chapter-actions')
   controls.replaceChildren()
-  for(const [id,name] of new Map(c.parts.map(p=>[p.recording,p.file]))) {
-    controls.append(removalControls(id,name))
-  }
-  controls.append(button("Analyze with AI provider",()=>reviewAnalysis(id)))
+  controls.append(iconButton('bookmark',c.marked?'Bookmarked':'Bookmark',async()=>{
+    await api(conversationAPI+id+'/metadata',{marked:!c.marked});await route()
+  },c.marked?'saved':''),iconButton('edit','Rename',async()=>{
+    const title=await ask('Conversation title',c.title)
+    if(title!=null){await api(conversationAPI+id+'/metadata',{title});await route()}
+  }),iconButton('star','Analyze with AI',()=>reviewAnalysis(id)))
+  controls.firstChild.setAttribute('aria-pressed',String(!!c.marked))
+  const files=new Map(c.parts.map(p=>[p.recording,p]))
+  const several=files.size>1
   const split=button('Split conversation',()=>{
     $('words').classList.toggle('editing')
     split.textContent=$('words').classList.contains('editing')?'Cancel split':'Split conversation'
     $('words').scrollIntoView({block:'start'})
   })
   $('words').classList.remove('editing')
-  if (c.parts.length>1) controls.append(split)
-  if (!waiting) controls.append(button('Redo summary',()=>edit(id,{action:'summary'})))
-  controls.append(button('Rename',async()=>{
-    const title=prompt('Conversation title',c.title)
-    if(title!=null){await api(conversationAPI+id+'/metadata',{title});await route()}
-  }),button(c.marked?'Remove bookmark':'Bookmark',async()=>{
-    await api(conversationAPI+id+'/metadata',{marked:!c.marked});await route()
-  }))
-  if(c.previous)controls.append(button('Merge with previous',async()=>{
-    if(confirm('Join the previous conversation on this day and regenerate the summary?'))
-      await edit(c.id,{action:'merge',previous:c.previous})
-  },'merge'))
+  const sources=[...files.values()].flatMap((p,i)=>[button('Audio & speakers'+(several?' · '+(i+1):''),()=>{
+    pendingAudioSeek={id:p.recording,start:c.parts.find(x=>x.recording===p.recording).start}
+    location.hash=p.recording
+  }),button('Processing Studio'+(several?' · '+(i+1):''),()=>openStudio(p.recording))])
+  controls.append(menu('More',[!waiting && button('Redo summary',()=>edit(id,{action:'summary'})),
+    c.parts.length>1 && split,c.previous && button('Merge with previous',async()=>{
+      if(confirm('Join the previous conversation on this day and regenerate the summary?'))
+        await edit(c.id,{action:'merge',previous:c.previous})
+    }),...sources,...[...files.values()].map(p=>removalControls(p.recording,p.file))]))
   const languages=[...new Set(c.parts.flatMap(p=>Object.keys(p.translations||{})))]
   if(languages.length){
     const select=el('select')
@@ -735,19 +760,11 @@ async function chapter(id,seq) {
     select.add(new Option('Original',''))
     languages.forEach(l=>select.add(new Option(l,l)))
     select.onchange=()=>c.parts.forEach((p,i)=>{
-      transcriptSegmentNodes[i].node.querySelector('span').textContent=p.translations?.[select.value]||p.text
+      transcriptSegmentNodes[i].node.querySelector('.said').textContent=p.translations?.[select.value]||p.text
     })
     controls.append(select)
   }
-  const files=new Set()
   c.parts.forEach((p,index)=>{
-    if (!files.has(p.recording)) {
-      files.add(p.recording)
-      controls.append(button('Audio & speakers · '+files.size,()=>{
-        pendingAudioSeek={id:p.recording,start:p.start}
-        location.hash=p.recording
-      }),button('Studio · '+files.size,()=>openStudio(p.recording)))
-    }
     let part=playlist.at(-1)
     if (part?.id!==p.recording) {
       part={id:p.recording,start:p.start,end:p.end}
@@ -758,8 +775,9 @@ async function chapter(id,seq) {
     const play=()=>playClip(track,p.start)
     const line=el('div',null,'transcript-segment'+(p.uncertain?' uncertain':''))
     const who=p.speakers.join(' · ') || 'Unidentified'
-    line.append(button(audioClock(p.start),play,'segment-time'),el('span',p.text),
-      button(who,()=>{ pendingAudioSeek={id:p.recording,start:p.start}; location.hash=p.recording },'speaker-jump'))
+    line.append(button(audioClock(p.start),play,'segment-time'),
+      button(who,()=>{ pendingAudioSeek={id:p.recording,start:p.start}; location.hash=p.recording },'speaker-jump'),el('span',p.text,'said'))
+    paintVoice(line,who)
     if(p.uncertain) line.append(el('small','Uncertain'))
     if(index) line.append(button('Split before this line',async()=>{
       if(confirm('Start a new conversation at this line?')) await edit(id,{action:'split',index})
@@ -811,8 +829,10 @@ async function dashboard(seq,poll=false) {
   }
   const queue=$('queue')
   const active=data.recordings.filter(r=>!['ready','failed'].includes(r.status)).length
-  queue.replaceChildren(el('h2','Queue · '+ active +' recordings · '+data.conversations.length+' summaries'))
-  for (const d of data.digests || []) queue.append(el('p',d.day+' · Daily digest · '+(d.error ? d.error+' · retry scheduled' : 'Pending')))
+  const digests=data.digests || [],calm=!active && !data.conversations.length && !digests.length
+  queue.replaceChildren(el('h2','Queue'),calm ? empty('All caught up.') :
+    infoRow('Recordings',active),...calm?[]:[infoRow('Summaries',data.conversations.length),infoRow('Daily digests',digests.length)])
+  for (const d of digests.filter(d=>d.error)) queue.append(el('p',dayName(d.day)+' digest · '+d.error+' · retry scheduled'))
   for(const c of data.conversations) {
     const card=el('div',null,'job')
     card.append(button(c.title,()=>openChapter(c.id)),el('p',[c.model,c.status,c.error].filter(Boolean).join(' · ')))
@@ -828,10 +848,10 @@ async function dashboard(seq,poll=false) {
     const card=el('section',null,'job')
     const metrics=JSON.parse(r.stt_metrics || '{}') || {}
     card.append(button(r.name,()=>{location.hash=r.id},'file-link'),
-      el('p',[recordingStatus(r),r.audio_duration && audioClock(r.audio_duration),
+      el('p',[r.status!=='ready' && recordingStatus(r),r.audio_duration && audioClock(r.audio_duration),
         r.speech_duration && audioClock(r.speech_duration)+' speech',r.stt_model,
         metrics.processing_seconds && metrics.processing_seconds.toFixed(1)+'s transcription',
-        r.llm_model,r.diarizer,r.speakers && 'Speakers '+r.speakers,r.speaker_error,r.embedding_error].filter(Boolean).join(' · ')))
+        r.llm_model,r.diarizer,r.speakers && r.speakers!=='ready' && 'Speakers '+r.speakers,r.speaker_error,r.embedding_error].filter(Boolean).join(' · ')))
     if(r.status==='queued' && r.error) card.append(el('p','Next attempt · '+stamp(r.retry_at)))
     if(r.status==='failed') {
       card.append(el('p',r.attempts+' attempts · '+r.error),
@@ -841,18 +861,19 @@ async function dashboard(seq,poll=false) {
         },'primary'))
     }
     const history=el('div')
-    card.append(button('Processing Studio',()=>openStudio(r.id),'studio-link'),button('History',async()=>{
+    const tools=el('div',null,'row')
+    tools.append(button('Processing Studio',()=>openStudio(r.id),'studio-link'),button('History',async()=>{
       if(history.childElementCount){history.replaceChildren();return}
       const runs=await api(base+'/'+r.id+'/runs')
       for(const run of runs.reverse())history.append(infoRow(stamp(run.created),[run.status,run.stt_model,run.llm_model,run.error].filter(Boolean).join(' · ')))
       if(!runs.length)history.append(empty('No previous runs.'))
-    }),history)
+    }))
+    card.append(tools,history)
     if(['ready','failed'].includes(r.status) && r.speakers!=='running') {
-      card.append(removalControls(r.id,r.name,r.has_transcript))
-      const group=el('div',null,'row')
-      for(const [label,action] of [['Transcript','transcript'],['Speakers','diarize'],['Summary','summary'],['All','full']]) {
+      const group=[]
+      for(const [label,action] of [['Transcript','transcript'],['Speakers','diarize'],['Summary','summary'],['Everything','full']]) {
         if(!r.has_transcript && ['diarize','summary'].includes(action))continue
-        group.append(button(label,async()=>{
+        group.push(button('Rerun '+label.toLowerCase(),async()=>{
           if(!confirm('Rerun '+label.toLowerCase()+' for '+r.name+'?')) return
           const path=action==='diarize'?'/diarize':'/retry?'+new URLSearchParams({
             mode:r.summary_mode,full:action==='full',transcript_only:action==='transcript'})
@@ -861,7 +882,7 @@ async function dashboard(seq,poll=false) {
           if (!$('jobs').hidden) await dashboard(++generation,true)
         }))
       }
-      card.append(el('strong','Reprocess'),group)
+      tools.append(menu('More',[...group,removalControls(r.id,r.name,r.has_transcript)]))
     }
     queue.append(card)
   }

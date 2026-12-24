@@ -82,6 +82,12 @@ enum Pal {
     static let violet = Color(light: t.light.violet, dark: t.dark.violet)
     static let midnight = Color(hex: t.brand.midnight)
     static let mint = Color(hex: t.brand.mint)
+    /// Briefing card, matching the web hero.
+    static let tide = LinearGradient(
+        colors: [Color(hex: t.brand.midnight), Color(hex: "#152B45"), Color(hex: "#174D59")],
+        startPoint: .leading, endPoint: .bottomTrailing)
+    /// Speaker colors only help tell voices apart. The name is always shown.
+    static let voices = [accent, violet, ink, muted]
     static let control = CGFloat(t.radius.control)
     static let card = CGFloat(t.radius.card)
     static let hero = CGFloat(t.radius.hero)
@@ -114,16 +120,69 @@ extension View {
     func row() -> some View { listRowBackground(Pal.surface).listRowSeparatorTint(Pal.line) }
 }
 
-/// Decorative only. Three waveform strokes on the briefing card; never represents audio.
+/// Decorative only. A twisting ribbon of lines on the briefing card; never represents audio.
 struct Waves: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
-        for (i, h) in [0.35, 0.8, 0.5].enumerated() {
-            let x = r.minX + r.width * (0.2 + 0.3 * Double(i))
-            p.move(to: CGPoint(x: x, y: r.midY - r.height * h / 2))
-            p.addLine(to: CGPoint(x: x, y: r.midY + r.height * h / 2))
+        for line in 0..<18 {
+            let t = Double(line) / 17
+            for step in 0...48 {
+                let x = Double(step) / 48
+                let y = sin(x * 2.3 * .pi + t * 0.9) * (0.3 + 0.7 * x) * (1 - 1.8 * t) * 0.46
+                let point = CGPoint(x: r.minX + r.width * x, y: r.midY + r.height * y)
+                if step == 0 { p.move(to: point) } else { p.addLine(to: point) }
+            }
         }
         return p
+    }
+}
+/// Icon and text at their natural distance. Lists otherwise stretch every label into two columns.
+struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+extension LabelStyle where Self == TightLabel { static var tight: TightLabel { TightLabel() } }
+/// List action: plain readable text beside an accent icon.
+struct RowLabel: View {
+    let title: String
+    let icon: String
+    init(_ title: String, _ icon: String) {
+        self.title = title
+        self.icon = icon
+    }
+    var body: some View {
+        Label { Text(title).foregroundStyle(Pal.ink) } icon: { Image(systemName: icon).foregroundStyle(Pal.accent) }
+    }
+}
+/// Section heading in reading size and color.
+struct Heading: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.headline).foregroundStyle(Pal.ink).textCase(nil) }
+}
+/// Filter pills with counts. Scrolls sideways when text is large.
+struct Pills<Value: Hashable>: View {
+    let options: [(value: Value, title: String, count: Int)]
+    @Binding var selection: Value
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(options, id: \.value) { option in
+                    let on = option.value == selection
+                    Button { selection = option.value } label: {
+                        HStack(spacing: 6) {
+                            Text(option.title)
+                            if option.count > 0 { Text(String(option.count)).monospacedDigit().opacity(0.7) }
+                        }.font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: Pal.touch)
+                            .foregroundStyle(on ? Pal.surface : Pal.ink).background(on ? Pal.accent : Pal.surface, in: Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }.padding(.horizontal, 4)
+        }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
     }
 }
 struct Badge: View {

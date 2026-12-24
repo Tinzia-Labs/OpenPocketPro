@@ -14,14 +14,26 @@ struct TaskRow: View {
         default: return "circle"
         }
     }
+    @ViewBuilder var details: some View {
+        if item.priority == "high" {
+            Label("High", systemImage: "flag.fill").foregroundStyle(Pal.warn)
+        }
+        if let due = item.due {
+            let late = due < model.today && item.state != "completed"
+            Label((late ? "Overdue · " : "") + dayTitle(due, today: model.today, short: true), systemImage: "calendar")
+                .foregroundStyle(late ? Pal.warn : Pal.muted)
+        }
+        if let owner = item.owner, !owner.isEmpty { Label(owner, systemImage: "person") }
+        Text(item.category.capitalized)
+    }
     func move(_ state: String) {
         var next = item
         next.state = state
         Task { await model.save(next, replacing: item) }
     }
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if item.kind == "task" {
+        HStack(alignment: .top, spacing: 8) {
+            if item.kind == "task" && item.state != "suggested" {
                 Button {
                     move(item.state == "completed" ? "accepted" : item.state == "dismissed" ? "accepted" : "completed")
                 } label: {
@@ -31,24 +43,29 @@ struct TaskRow: View {
                 }.buttonStyle(.borderless)
                     .accessibilityLabel(item.state == "completed" ? "Mark open" : "Mark complete")
             }
-            NavigationLink {
-                ItemEditor(item: item)
-            } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.text).strikethrough(item.state == "completed").foregroundStyle(Pal.ink)
-                    HStack(spacing: 6) {
-                        if item.priority == "high" {
-                            Label("High", systemImage: "flag.fill").foregroundStyle(Pal.warn)
+            VStack(alignment: .leading, spacing: 8) {
+                NavigationLink {
+                    ItemEditor(item: item)
+                } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(item.text).strikethrough(item.state == "completed").foregroundStyle(Pal.ink)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) { details }
+                            VStack(alignment: .leading, spacing: 4) { details }
+                        }.font(.caption).foregroundStyle(Pal.muted).labelStyle(.tight)
+                        if let reported = item.reportedDue {
+                            Text("Reported due: " + reported + " · unconfirmed").font(.caption).italic().foregroundStyle(Pal.muted)
                         }
-                        if let due = item.due { Label(due, systemImage: "calendar") }
-                        if let owner = item.owner, !owner.isEmpty { Label(owner, systemImage: "person") }
-                        Text(item.category.capitalized)
-                    }.font(.caption).foregroundStyle(Pal.muted).labelStyle(.titleAndIcon)
-                    if let reported = item.reportedDue {
-                        Text("Reported due: " + reported + " · unconfirmed").font(.caption).italic().foregroundStyle(Pal.muted)
-                    }
-                    if item.state == "suggested" { Badge(text: "Suggested") }
-                }.frame(minHeight: Pal.touch, alignment: .leading)
+                    }.frame(minHeight: Pal.touch, alignment: .leading)
+                }
+                if item.state == "suggested" {
+                    HStack(spacing: 10) {
+                        Button { move("accepted") } label: { Text("Accept").frame(minWidth: 64, minHeight: 30) }
+                            .buttonStyle(.bordered).tint(Pal.accent)
+                        Button { move("dismissed") } label: { Text("Dismiss").frame(minWidth: 64, minHeight: Pal.touch).contentShape(Rectangle()) }
+                            .buttonStyle(.borderless).tint(Pal.muted)
+                    }.font(.subheadline.weight(.semibold)).buttonBorderShape(.capsule).padding(.bottom, 4)
+                }
             }
         }.swipeActions(edge: .trailing) {
             if item.state != "dismissed" { Button("Dismiss", role: .destructive) { move("dismissed") } }
@@ -73,17 +90,9 @@ struct Tasks: View {
     var shown: [Item] { all.filter { $0.state == filter.state } }
     var body: some View {
         List {
-            Section {
-                Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases) { f in
-                        Text(f.rawValue.capitalized + " \(all.filter { $0.state == f.state }.count)").tag(f)
-                    }
-                }.pickerStyle(.menu)
-                Picker("Category", selection: $category) {
-                    Text("All categories").tag("")
-                    ForEach(categories, id: \.self) { Text($0.capitalized).tag($0) }
-                }.pickerStyle(.menu)
-            }.row()
+            Pills(options: Filter.allCases.map { f in
+                (f, f.rawValue.capitalized, [.done, .dismissed].contains(f) ? 0 : all.filter { $0.state == f.state }.count)
+            }, selection: $filter)
             PendingEdits(kind: "task")
             if let cached = model.cached {
                 Label("Offline copy · " + cached.formatted() + ". Edits to existing entries are queued for review.", systemImage: "icloud.slash")
@@ -103,6 +112,16 @@ struct Tasks: View {
             }
         }.screen().navigationTitle("Tasks").refreshable { await model.refresh() }
             .toolbar {
+                ToolbarItem(placement: .trailing) {
+                    Menu {
+                        Picker("Category", selection: $category) {
+                            Text("All categories").tag("")
+                            ForEach(categories, id: \.self) { Text($0.capitalized).tag($0) }
+                        }
+                    } label: {
+                        Label("Category", systemImage: "line.3.horizontal.decrease.circle" + (category.isEmpty ? "" : ".fill"))
+                    }.accessibilityValue(category.isEmpty ? "All" : category.capitalized)
+                }
                 ToolbarItem(placement: .trailing) {
                     Button { adding = true } label: { Label("Add task", systemImage: "plus") }.disabled(model.cached != nil)
                 }

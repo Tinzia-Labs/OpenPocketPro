@@ -120,7 +120,7 @@ struct OriginalDownload: View {
                         Button("\(i + 1) · \(part.file)") { selection = part }
                     }
                 } label: { label }
-                .disabled(offline)
+                .buttonStyle(.bordered).disabled(offline)
             } else if let part = sources.first {
                 Button { selection = part } label: { label }
                     .buttonStyle(.bordered).disabled(offline)
@@ -152,7 +152,9 @@ struct OriginalDownload: View {
     }
 
     private var label: some View {
-        Label("Download Original", systemImage: "square.and.arrow.down")
+        Label("Download", systemImage: "square.and.arrow.down").labelStyle(.tight)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .accessibilityLabel("Download original")
             .accessibilityHint("Save the full recording to Files or share it.")
     }
 }

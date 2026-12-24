@@ -53,21 +53,22 @@ struct Memory: View {
     @ViewBuilder var review: some View {
         let reviews = model.organizer?.reviews.count ?? 0
         let suggested = memories.filter { $0.state == "suggested" }
-        Section("Voice matches") {
+        Section {
+            if suggested.isEmpty { Text("Nothing to review.").foregroundStyle(Pal.muted) }
+            ForEach(suggested) { TaskRow(item: $0) }
+        } header: { Heading("Suggested memories") }.row()
+        Section {
             NavigationLink {
                 VoiceList(scope: .suggestions)
             } label: {
-                Label(reviews == 0 ? "No voice matches waiting" : "\(reviews) possible matches to confirm", systemImage: "waveform.badge.magnifyingglass")
+                RowLabel(reviews == 0 ? "No voice matches waiting" : reviews == 1 ? "1 possible match to confirm"
+                    : "\(reviews) possible matches to confirm", "waveform.badge.magnifyingglass")
             }
             NavigationLink {
                 VoiceList(scope: .unidentified)
-            } label: { Label("Unidentified speakers", systemImage: "person.crop.circle.badge.questionmark") }
+            } label: { RowLabel("Unidentified speakers", "person.crop.circle.badge.questionmark") }
+        } header: { Heading("Voice matches") } footer: {
             Text("A suggestion is a prompt to listen and confirm. Names are never guessed from what people say.")
-                .font(.caption).foregroundStyle(Pal.muted)
-        }.row()
-        Section("Suggested memories") {
-            if suggested.isEmpty { Text("Nothing to review.").foregroundStyle(Pal.muted) }
-            ForEach(suggested) { TaskRow(item: $0) }
         }.row()
     }
     @ViewBuilder var saved: some View {
@@ -94,10 +95,15 @@ struct Memory: View {
                 NavigationLink {
                     PersonDetail(id: person.id)
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(person.name, systemImage: "person.crop.circle.fill")
-                        if let label = model.organizer?.relationships[person.id], !label.isEmpty {
-                            Text(label).font(.caption).foregroundStyle(Pal.muted)
+                    HStack(spacing: 12) {
+                        Text(person.name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Pal.accent)
+                            .frame(width: 40, height: 40).background(Pal.tint, in: Circle()).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(person.name).foregroundStyle(Pal.ink)
+                            if let label = model.organizer?.relationships[person.id], !label.isEmpty {
+                                Text(label).font(.caption).foregroundStyle(Pal.muted)
+                            }
                         }
                     }.frame(minHeight: Pal.touch, alignment: .leading)
                 }

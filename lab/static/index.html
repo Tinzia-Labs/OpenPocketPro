@@ -37,7 +37,7 @@
 <section hidden id="preferences"></section><section hidden id="devices-page"></section>
 <section hidden id="studio"></section>
 <section hidden id="jobs">
-<button id="jobs-back">‹ Settings</button><h1>Processing</h1>
+<button id="jobs-back" class="plain">‹ Settings</button><h1>Processing</h1>
 <div id="devices" hidden></div>
 <h2>Local models</h2>
 <form id="models"><label>Transcription<select id="stt"></select></label>
@@ -60,7 +60,7 @@
 <button class="primary">Sign in</button>
 </form>
 <section hidden id="settings">
-<div class="row"><button id="settings-back">‹ Settings</button><h1>Account</h1></div>
+<button id="settings-back" class="plain">‹ Settings</button><h1>Account</h1>
 <p id="account-name"></p>
 <h2>Change password</h2>
 <form id="password-form"><input id="current-password" type="password" required autocomplete="current-password" placeholder="Current password"><input id="new-password" type="password" required minlength="12" autocomplete="new-password" placeholder="New password (12 characters minimum)"><button class="primary">Update password</button></form>
@@ -70,7 +70,7 @@
 <div id="gateway-status" hidden></div><button id="signout">Sign out</button>
 </section>
 <section hidden id="people">
-<div class="row"><button id="people-back">‹ Memory</button><h1>People</h1></div>
+<button id="people-back" class="plain">‹ Memory</button><h1>People</h1>
 <p>Voice matches stay on this server. Suggestions need your confirmation; labels are never inferred from conversation topics.</p>
 <form id="person-form"><input id="person-name" required maxlength="80" placeholder="Add a person"><button class="primary">Add person</button></form>
 <div id="people-list"></div>
@@ -79,11 +79,11 @@
 <div class="row"><h1>Journal</h1><button class="primary" id="add">+ Import</button></div>
 <input id="file" type="file" accept=".mp3,.m4a,.wav,.webm,.mp4" hidden>
 <div id="journal-modes" class="pills"></div><div class="filters"><input type="search" id="search" placeholder="Filter journal" aria-label="Search recordings"><input id="journal-date" type="date" aria-label="Journal date"></div>
-<div class="muted" id="timezone"></div><div id="list"></div>
-<div class="row"><button id="prev">Newer</button><button id="next">Older</button></div>
+<div id="list"></div>
+<div class="row"><button id="prev">Newer</button><button id="next">Older</button></div><div class="muted" id="timezone"></div>
 </section>
 <article hidden id="detail">
-<button id="back">‹ Journal</button>
+<button id="back" class="plain">‹ Journal</button>
 <h1 id="name"></h1><p id="status"></p>
 <div class="player"><audio controls preload="metadata" playsinline></audio></div>
 <div id="chapter-actions" class="row"></div>

@@ -44,8 +44,8 @@ struct Journal: View {
     }
     var body: some View {
         List {
-            Section {
-                DisclosureGroup("Filters" + (unfiltered ? "" : " · active"), isExpanded: $showFilters) {
+            if showFilters || !unfiltered {
+                Section {
                     Toggle("Bookmarked only", isOn: $marked)
                     Picker("Participant", selection: $participant) {
                         Text("Everyone").tag("")
@@ -53,17 +53,15 @@ struct Journal: View {
                     }
                     Toggle("Single day", isOn: $dated)
                     if dated { DatePicker("Date", selection: $date, displayedComponents: .date) }
-                }
-            }.row()
-            if model.page?.trash_revision != nil {
-                NavigationLink { RecentlyDeleted() } label: {
-                    Label("Recently Deleted", systemImage: "trash")
-                }.disabled(model.online == false).row()
-            }
-            if !library.recent.isEmpty {
-                NavigationLink { RecentList() } label: {
-                    Label("Available offline (\(library.recent.count))", systemImage: "arrow.down.circle")
-                }.row()
+                    if !unfiltered {
+                        Button("Clear filters") {
+                            marked = false
+                            participant = ""
+                            dated = false
+                            showFilters = false
+                        }
+                    }
+                } header: { Heading("Filters") }.row()
             }
             if let cached = model.cached {
                 Label("Offline copy · " + cached.formatted(), systemImage: "icloud.slash").foregroundStyle(Pal.warn).row()
@@ -85,13 +83,31 @@ struct Journal: View {
                     }
                     ForEach(day.items) { Row(entry: $0) }
                 } header: {
-                    Text(dayTitle(day.date, today: model.today)).font(.headline).foregroundStyle(Pal.ink).textCase(nil)
+                    Heading(dayTitle(day.date, today: model.today))
                 }.row()
             }
             if canLoadOlder {
                 Button(loading ? "Loading…" : "Earlier days") { Task { await loadMore() } }.disabled(loading).row()
             }
+            Section {
+                if !library.recent.isEmpty {
+                    NavigationLink { RecentList() } label: {
+                        RowLabel("Available offline (\(library.recent.count))", "arrow.down.circle")
+                    }
+                }
+                if model.page?.trash_revision != nil {
+                    NavigationLink { RecentlyDeleted() } label: { RowLabel("Recently Deleted", "trash") }
+                        .disabled(model.online == false)
+                }
+            }.row()
         }.screen().navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .trailing) {
+                    Button { withAnimation { showFilters.toggle() } } label: {
+                        Label("Filters", systemImage: "line.3.horizontal.decrease.circle" + (unfiltered ? "" : ".fill"))
+                    }.accessibilityValue(unfiltered ? "Off" : "Active")
+                }
+            }
             .task(id: [participant, dateKey, String(marked), String(model.revision)]) {
                 older = []
                 olderMore = nil
@@ -164,7 +180,12 @@ struct DeleteSource: View {
             }
             Button("Delete recording and transcript", role: .destructive) { choice = "recording" }
         } label: {
-            Label(working ? "Removing…" : "Delete… · " + name, systemImage: "trash")
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(working ? "Removing…" : "Delete…")
+                    Text(name).font(.caption).foregroundStyle(Pal.muted)
+                }
+            } icon: { Image(systemName: "trash") }.foregroundStyle(Pal.warn)
         }
         .disabled(working || model.online == false)
         .alert("Delete from " + name + "?", isPresented: Binding(

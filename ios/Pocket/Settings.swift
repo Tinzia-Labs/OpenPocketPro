@@ -171,17 +171,16 @@ struct Health: View {
 struct Preferences: View {
     @EnvironmentObject var model: Model
     var body: some View {
-        Section("Transfer") {
+        Section {
             Picker("Method", selection: $model.method) {
                 ForEach(Method.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            Text(
-                "With Automatic, Sync Now may ask you to join Pocket’s hidden Wi-Fi network. If you skip it, the app retries over Bluetooth. Background checks use Bluetooth. Choose Bluetooth only to stay on your normal network."
-            ).font(.caption).foregroundStyle(Pal.muted)
             Toggle("Use cellular for uploads", isOn: $model.cellular)
             Toggle("Background sync", isOn: $model.background)
-            Text("Timing depends on iOS. Changes apply to new transfers. Sync Now works in the foreground.")
-                .font(.caption).foregroundStyle(Pal.muted)
+        } header: { Text("Transfer") } footer: {
+            Text(
+                "With Automatic, Sync Now may ask you to join Pocket’s hidden Wi-Fi network. If you skip it, the app retries over Bluetooth. Background checks use Bluetooth, and their timing depends on iOS. Choose Bluetooth only to stay on your normal network. Changes apply to new transfers."
+            )
         }.row()
     }
 }
@@ -193,14 +192,14 @@ struct SettingsScreen: View {
     @State private var note: String?
     var body: some View {
         Form {
-            Section("Library") {
-                Text(model.server.url.absoluteString)
-                Text(model.isSignedIn ? "Signed in" + (model.account.map { " as " + $0.username } ?? "") : "Library signed out")
-                    .foregroundStyle(Pal.muted)
+            Section {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.isSignedIn ? "Signed in" + (model.account.map { " as " + $0.username } ?? "") : "Library signed out")
+                        .font(.headline)
+                    Text(model.server.url.absoluteString).font(.subheadline).foregroundStyle(Pal.muted)
+                }
                 Button("Server, credentials & pairing") { model.setup = true }.disabled(model.busy)
                 Toggle("Keep me signed in on this iPhone", isOn: $model.remember)
-                Text("Applies at your next sign-in. Without it, the session ends when the app is relaunched.")
-                    .font(.caption).foregroundStyle(Pal.muted)
                 if model.isSignedIn {
                     Button("Sign out of library") {
                         Task {
@@ -218,31 +217,33 @@ struct SettingsScreen: View {
                         note = "Key removed from this phone. Revoke it on the server if needed."
                     } catch { note = model.explain(error) }
                 }.disabled(model.busy || !queue.ledger.pending.isEmpty)
+            } header: { Text("Library") } footer: {
+                Text("Staying signed in applies at your next sign-in. Without it, the session ends when the app is relaunched.")
             }.row()
-            Section("Appearance") {
+            Section {
                 Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.choose($0) })) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented)
-                Text("Saved with your library so the web app matches.").font(.caption).foregroundStyle(Pal.muted)
-            }.row()
+            } header: { Text("Appearance") } footer: { Text("Saved with your library so the web app matches.") }.row()
             Section("Pocket") {
                 NavigationLink {
                     Dashboard()
                 } label: {
-                    Label(
+                    RowLabel(
                         (radio.battery.map { "\($0)%" } ?? "Battery unreported") + " · "
-                            + radio.connectionLabel, systemImage: "waveform")
+                            + radio.connectionLabel, "waveform")
                 }
-                NavigationLink("Health & diagnostics") { Health() }
+                NavigationLink { Health() } label: { RowLabel("Health & diagnostics", "stethoscope") }
                 #if os(iOS)
-                    Button("iOS permissions: Bluetooth, background refresh, local network") {
+                    Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
+                    } label: { RowLabel("iOS permissions", "hand.raised") }
+                        .accessibilityHint("Bluetooth, background refresh and local network")
                 #endif
             }.row()
             Preferences()
             if model.isSignedIn { processing }
-            Section("Private storage") {
+            Section {
                 LabeledContent("Offline conversations", value: String(library.recent.count))
                 if let warning = library.warning { Text(warning).foregroundStyle(Pal.warn) }
                 Button("Clear offline library") {
@@ -251,10 +252,11 @@ struct SettingsScreen: View {
                         note = "Offline copies cleared. Uploads retained."
                     } catch { note = "Unable to clear offline copies." }
                 }
+                if let note { Text(note) }
+            } header: { Text("Private storage") } footer: {
                 Text(
                     "The latest timeline, tasks, memories, people and up to 39 opened conversations are encrypted on this phone. They refresh on reconnect. Pending edits and recordings are stored separately and survive clearing this cache."
-                ).font(.caption).foregroundStyle(Pal.muted)
-                if let note { Text(note) }
+                )
             }.row()
             Section {
                 Link("Advanced administration ↗", destination: model.server.url)
@@ -263,7 +265,16 @@ struct SettingsScreen: View {
     }
     @ViewBuilder var processing: some View {
         Section("Processing & AI") {
-            if model.isSignedIn { NavigationLink("AI Providers") { AIProviders() } }
+            if model.isSignedIn {
+                NavigationLink { AIProviders() } label: { RowLabel("AI Providers", "sparkles") }
+                NavigationLink {
+                    ProcessingStudio()
+                } label: {
+                    LabeledContent { Text(model.board.map {
+                        String($0.issues.count + $0.conversations.count) + " to review"
+                    } ?? "View jobs") } label: { RowLabel("Processing Studio", "waveform.path.ecg") }
+                }
+            }
             LabeledContent("Worker", value: model.info?.worker?.capitalized ?? "Unreported")
             LabeledContent("Speech model", value: model.board?.models?.stt ?? "Unreported")
             LabeledContent("Summary model", value: model.board?.models?.llm ?? "Unreported")
@@ -272,15 +283,6 @@ struct SettingsScreen: View {
                 "Original audio",
                 value: model.info?.audio_bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "Unreported")
             LabeledContent("Retention", value: model.info?.retention?.capitalized ?? "Unreported")
-            if model.isSignedIn {
-                NavigationLink {
-                    ProcessingStudio()
-                } label: {
-                    LabeledContent("Processing Studio", value: model.board.map {
-                        String($0.issues.count + $0.conversations.count) + " to review"
-                    } ?? "View jobs")
-                }
-            }
         }.row()
     }
 }
@@ -306,7 +308,9 @@ struct Wizard: View {
     var body: some View {
         NavigationStack {
             Form {
-                ProgressView(value: Double(step + 1), total: 4)
+                ProgressView(value: Double(step + 1), total: 4) {
+                    Text("Step \(step + 1) of 4").font(.caption.weight(.semibold)).foregroundStyle(Pal.muted)
+                }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 if let error { Text(error).foregroundStyle(.orange) }
                 if step == 0 { account }
                 if step == 1 {
@@ -363,27 +367,26 @@ struct Wizard: View {
     }
     var account: some View {
         Group {
-            Section("Server") {
+            Section {
                 TextField("HTTPS server", text: $origin).autocorrectionDisabled()
                 TextField("Username", text: $user).textContentType(.username).autocorrectionDisabled()
                 SecureField("Password", text: $password).textContentType(.password)
                 Toggle("Keep me signed in on this iPhone", isOn: $model.remember)
-                Text(
-                    "Sign in for your private library. Leave credentials blank to reuse this server’s saved session."
-                ).font(.caption)
+            } header: { Text("Server") } footer: {
+                Text("Sign in for your private library. Leave credentials blank to reuse this server’s saved session.")
             }
-            Section("Pocket sync") {
+            Section {
                 Toggle("Set up device sync", isOn: Binding(get: { !libraryOnly }, set: { libraryOnly = !$0 }))
                 if !libraryOnly {
                     Toggle("Create a new iPhone key", isOn: $generate)
                     if !generate { SecureField("Existing iPhone key", text: $key) }
-                    Text(
-                        "If this is your first sign-in, create a dedicated iPhone key for sync. An upload key alone cannot open the library."
-                    ).font(.caption)
-                } else {
-                    Text("Browse the library without pairing a Pocket. Existing sync settings stay in place.").font(.caption)
                 }
-                Button(libraryOnly ? "Open library" : "Verify and continue") {
+            } header: { Text("Pocket sync") } footer: {
+                Text(libraryOnly ? "Browse the library without pairing a Pocket. Existing sync settings stay in place."
+                    : "If this is your first sign-in, create a dedicated iPhone key for sync. An upload key alone cannot open the library.")
+            }
+            Section {
+                Button {
                     Task {
                         pending = true
                         error = nil
@@ -402,7 +405,11 @@ struct Wizard: View {
                             } else { step = 1 }
                         } catch { self.error = model.explain(error) }
                     }
-                }.disabled(pending)
+                } label: {
+                    Text(libraryOnly ? "Open library" : "Verify and continue").fontWeight(.semibold)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                }.buttonStyle(.borderedProminent).disabled(pending)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
         }
     }

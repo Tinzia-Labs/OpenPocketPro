@@ -43,7 +43,7 @@ async function providersPage(seq){
         if(path==='/pair'){
           const pairing=el('section',null,'panel')
           pairing.append(el('p','Run the Mac helper in the project folder. Enter this code privately within 15 minutes.'),
-            el('code','python3 -m lab.connect_chatgpt --server '+location.origin),
+            el('code','.venv-chatgpt/bin/python -m lab.connect_chatgpt --open --server '+location.origin),
             el('p',result.code),button('Check connection',()=>providersPage(seq)))
           notice.replaceChildren(pairing)
         }else draw(result)

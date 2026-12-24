@@ -55,6 +55,15 @@ an 18/100 second entrance transition and respects reduced motion.
    account and privacy. Show a visible distinction between reported and
    requested gateway behavior.
 
+Lead each page with its content. Put utilities such as Recently Deleted,
+offline copies and an idle sync report after it. Move sync up only when it
+needs attention. Show at most three actions beside a conversation title and
+put the rest under **More**, with Delete last. Label evidence with its time in
+the recording. Write dates as Today, Yesterday, Tomorrow or a short date and
+times in the reader's format. Speaker colors only help tell voices apart, so
+always show the name. Offer Accept and Dismiss as visible buttons, never only
+as a swipe.
+
 Use bottom tabs under 781 CSS pixels and a fixed navigation rail above.
 From 1060 pixels, Today, Journal, Tasks and Memory can use a contextual
 third region. On smaller screens the context follows the main content.

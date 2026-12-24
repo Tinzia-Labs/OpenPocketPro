@@ -14,6 +14,11 @@ const paths = {
   sync:'M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5m5 5a8 8 0 0 1-14 4l-2-3m0 5v-5h5',
   logout:'M10 4H4v16h6m-1-8h13m-5-5 5 5-5 5',
   next:'m9 5 7 7-7 7', circle:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
+  link:'M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2m-2 6-2 2a4 4 0 0 1-6-6l2-2',
+  pulse:'M3 12h4l3-8 4 16 3-8h4', contrast:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 3v18',
+  chip:'M7 7h10v10H7ZM10 3v4m4-4v4m-4 10v4m4-4v4M3 10h4m-4 4h4m10-4h4m-4 4h4',
+  lock:'M6 11h12v10H6ZM8 11V8a4 4 0 0 1 8 0v3', dots:'M5 12h.01M12 12h.01M19 12h.01',
+  edit:'M4 20l1-5L16 4l4 4L9 19Z', trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14', flag:'M5 21V4h13l-3 4 3 4H5',
   check:'M4 12l5 5L20 6', clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6l4 2'
 }
 function icon(name) {
@@ -40,6 +45,40 @@ function tile(title,detail,symbol,handler) {
   if (detail) body.append(el('span',detail,'meta'))
   node.append(icon(symbol),body,icon('next'))
   return node
+}
+// Actions that are useful but not the main one. A native disclosure, closed by an outside click or Escape.
+function menu(label,items) {
+  const box=el('details',null,'menu'),face=el('summary'),list=el('div')
+  face.append(icon('dots'),el('span',label))
+  list.append(...items.filter(Boolean))
+  box.append(face,list)
+  return box
+}
+function iconButton(symbol,label,handler,cls) {
+  const node=button('',handler,cls)
+  node.append(icon(symbol),el('span',label))
+  return node
+}
+// One-field replacement for prompt(). Resolves to null when cancelled.
+function ask(title,value='',choices=[]) {
+  const form=$('entry-form'),box=$('editor'),input=el('input'),save=el('button','Save','primary'),names=el('datalist')
+  const close=button('×',()=>box.close(),'close')
+  close.type='button'
+  close.setAttribute('aria-label','Cancel')
+  form.replaceChildren(heading(title,close),input,names,save)
+  input.value=value
+  input.maxLength=120
+  input.setAttribute('aria-label',title)
+  names.id='ask-choices'
+  names.append(...choices.map(name=>new Option(name,name)))
+  if(choices.length)input.setAttribute('list',names.id)
+  return new Promise(done=>{
+    let answer=null
+    form.onsubmit=event=>{event.preventDefault();answer=input.value;box.close()}
+    box.addEventListener('close',()=>done(answer),{once:true})
+    box.showModal()
+    input.select()
+  })
 }
 const empty=text=>el('p',text,'empty')
 const stamp=n=>n?new Date(n*1000).toLocaleString():'Not reported'
@@ -92,12 +131,22 @@ function workspaceView(page) {
     api('/api/processing').then(showStatus).catch(error)
   }
 }
+let libraryZone
+const noon=iso=>new Date(iso.slice(0,10)+'T12:00:00')
+/** "Today", "Yesterday", "Tomorrow", then a plain date. Library days follow the library's own timezone. */
+function dayName(iso,long=false) {
+  const today=dayStamp(libraryZone).day
+  const near={0:'Today',1:'Yesterday','-1':'Tomorrow'}[Math.round((noon(today)-noon(iso))/864e5)]
+  return near||noon(iso).toLocaleDateString([],{weekday:long?'long':undefined,month:long?'long':'short',day:'numeric',
+    year:iso.slice(0,4)===today.slice(0,4)?undefined:'numeric'})
+}
 function conversationCard(item,day=false) {
   const node=button('',()=>openChapter(item.id),'story')
   const body=el('span')
   const duration=item.duration>0 ? audioClock(item.duration) : null
-  body.append(el('strong',item.title),el('span',[day && new Date(item.start.slice(0,10)+'T12:00:00').toLocaleDateString([],{month:'short',day:'numeric'}),
-    clock(item.start),duration,...item.people,item.status!=='ready' && item.status].filter(Boolean).join('  ·  '),'meta'))
+  body.append(el('strong',item.title),el('span',[day && dayName(item.start),clock(item.start),duration,
+    item.people.join(', '),item.status!=='ready' && 'Summary '+item.status].filter(Boolean).join('  ·  '),'meta'))
+  if(item.summary)body.append(el('span',item.summary,'preview'))
   node.append(icon('wave'),body,icon(item.marked?'bookmark':'next'))
   return node
 }
@@ -109,19 +158,22 @@ function dayStamp(zone) {
 }
 function reviewTiles(d) {
   const count=d.items.filter(x=>x.kind==='memory' && x.state==='suggested').length
-  return [tile('Memory review',count+' to review','memory',()=>{memoryFilter='Review';go('memory')}),
-    tile('Speaker matches',d.reviews.length+' awaiting confirmation','people',()=>{memoryFilter='Speakers';go('memory')})]
+  const tiles=[]
+  if(count)tiles.push(tile('Memory review',count+' to review','memory',()=>{memoryFilter='Review';go('memory')}))
+  if(d.reviews.length)tiles.push(tile('Speaker matches',d.reviews.length+' awaiting confirmation','people',()=>{memoryFilter='Speakers';go('memory')}))
+  return tiles
 }
 async function today(seq) {
   const [journal,d,people,device]=await Promise.all([api('/api/timeline'),api('/api/organizer'),api('/api/people'),api('/api/processing')])
   if(seq!==generation)return
   view('today')
   showStatus(device)
+  libraryZone=journal.timezone
   const {day,hour,date}=dayStamp(journal.timezone)
   const current=journal.days.find(x=>x.date===day)
   const recent=journal.days.flatMap(x=>[...x.items].reverse()).slice(0,5)
   const root=$('today')
-  root.replaceChildren(el('div',date,'eyebrow'),el('h1','Good '+(hour<12?'morning':hour<18?'afternoon':'evening')))
+  root.replaceChildren(el('div',date,'eyebrow'),el('h1','Good '+(hour>4 && hour<12?'morning':hour>11 && hour<18?'afternoon':'evening')))
   const hero=el('section',null,'brief')
   const label=el('div','Daily briefing','kicker')
   label.prepend(icon('star'))
@@ -131,8 +183,10 @@ async function today(seq) {
   const action=button(detail?'Read today’s journal  →':'Browse journal  →',()=>{
     journalMode=detail?'Daily memories':'Conversations';$('search').value=''; $('journal-date').value=detail?day:''; offset=0; go('journal')
   })
-  hero.append(action)
-  if(current?.digest?.length)hero.append(button('Review daily briefing with AI',()=>reviewAnalysis(day,true)))
+  const actions=el('div',null,'actions')
+  actions.append(action)
+  if(current?.digest?.length)actions.append(iconButton('star','Review with AI',()=>reviewAnalysis(day,true),'ghost'))
+  hero.append(actions)
   root.append(hero)
   const tasks=d.items.filter(i=>i.kind==='task')
   const open=tasks.filter(i=>['accepted','waiting'].includes(i.state))
@@ -148,13 +202,15 @@ async function today(seq) {
   stories.append(...recent.map(r=>conversationCard(r,true)))
   if(!recent.length)stories.append(empty('Your synced conversations will appear here.'))
   root.append(stories)
-  contextPanel('Priorities',focus,heading('Suggested tasks',button('Review',()=>{taskFilter='Suggested';go('tasks')},'plain')),
-    follow,heading('For review'),...reviewTiles(d))
+  const waiting=reviewTiles(d)
+  contextPanel('Priorities',focus,heading('Suggested tasks',suggestions.length>3 && button('See all '+suggestions.length,()=>{taskFilter='Suggested';go('tasks')},'plain')),
+    follow,...waiting.length?[heading('For review'),...waiting]:[])
 }
-function pills(root,labels,value,select) {
+function pills(root,labels,value,select,counts={}) {
   root.replaceChildren(...labels.map(name=>{
     const b=button(name,()=>select(name),name===value?'selected':'')
     b.setAttribute('aria-pressed',String(name===value))
+    if(counts[name])b.append(el('span',counts[name],'count'))
     return b
   }))
 }
@@ -172,11 +228,18 @@ function openAudio(id,start) {
 function entryRow(item,people) {
   const row=el('div',null,'entry')
   const task=item.kind==='task'
-  const info=[item.priority!=='normal' && item.priority,item.due,item.owner,item.state!=='accepted' && item.state,
+  const late=item.due && item.state!=='completed' && item.due<dayStamp(libraryZone).day
+  const info=[item.due && (late?'Overdue · ':'')+dayName(item.due),item.owner,
     item.category!=='personal' && item.category,people.find(p=>p.id===item.person)?.name].filter(Boolean)
   const link=button('',()=>editEntry(item,item.kind,people),'entry-body')
   link.append(el('strong',item.text))
-  if(info.length)link.append(el('span',info.join(' · '),'meta'))
+  const meta=el('span',info.join(' · '),'meta'+(late?' late':''))
+  if(item.priority==='high'){
+    const flag=el('span','High','flag')
+    flag.prepend(icon('flag'))
+    meta.prepend(flag)
+  }
+  if(meta.textContent)link.append(meta)
   if(task && ['accepted','completed','waiting'].includes(item.state)) {
     const done=item.state==='completed'
     const check=button('',()=>changeEntry(item,done?'accepted':'completed'),'plain')
@@ -187,7 +250,7 @@ function entryRow(item,people) {
   row.append(link)
   if(item.state==='suggested') {
     for(const [label,state] of [['Accept','accepted'],['Dismiss','dismissed']]){
-      const b=button(label,()=>changeEntry(item,state),'plain compact')
+      const b=button(label,()=>changeEntry(item,state),'compact '+state)
       row.append(b)
     }
   }
@@ -251,12 +314,15 @@ async function organizerPage(seq,kind) {
   header.append(el('h1',task?'Tasks':'Memory'),button('+ New '+kind,()=>editEntry(null,kind,people),'primary'))
   const tabs=el('div',null,'pills')
   const filter=task?taskFilter:memoryFilter
+  const all=data.items.filter(i=>i.kind===kind)
+  const inArea=i=>!task||scope==='All'||scope.toLowerCase()===i.category
+  const total=state=>all.filter(i=>i.state===state && inArea(i)).length
   pills(tabs,task?['Open','Suggested','Waiting','Completed','Dismissed']:['Review','Saved','Personal','Work','Interests','Dates','Speakers','Dismissed'],
-    filter,value=>{if(task)taskFilter=value;else memoryFilter=value;route()})
+    filter,value=>{if(task)taskFilter=value;else memoryFilter=value;route()},
+    task?{Open:total('accepted'),Suggested:total('suggested'),Waiting:total('waiting')}:{Review:total('suggested'),Speakers:data.reviews.length})
   root.replaceChildren(header)
   if(!task) root.append(tile('People & relationships',people.length+' people · Voice samples and history','people',()=>go('people')))
   root.append(tabs)
-  const all=data.items.filter(i=>i.kind===kind)
   if(task) {
     const areas=el('div',null,'pills minor')
     pills(areas,['All','Personal','Work'],scope,v=>{scope=v;route()})
@@ -268,15 +334,20 @@ async function organizerPage(seq,kind) {
     if(!data.reviews.length)list.append(empty('No pending voice matches.'))
   } else {
     const state=({Open:'accepted',Review:'suggested',Saved:'accepted'})[filter]||filter.toLowerCase()
-    const rows=all.filter(i=>task ? i.state===state && (scope==='All'||scope.toLowerCase()===i.category) :
+    const rows=all.filter(i=>task ? i.state===state && inArea(i) :
       ['Personal','Work','Interests','Dates'].includes(filter)?i.state==='accepted' && i.category===state:i.state===state)
     for(const item of rows)list.append(entryRow(item,people))
     if(!rows.length)list.append(empty('No '+filter.toLowerCase()+' '+(task?'tasks':'memories')+' here.'))
   }
   root.append(list)
-  if(task)contextPanel('Task overview',...['Open','Suggested','Waiting','Completed'].map(label=>
-    tile(label,String(all.filter(i=>i.state===(label==='Open'?'accepted':label.toLowerCase())).length)+' tasks','tasks',()=>{taskFilter=label;scope='All';route()})))
-  else contextPanel('For review',...reviewTiles(data))
+  const suggested=all.filter(i=>i.state==='suggested' && inArea(i))
+  if(task && filter!=='Suggested' && suggested.length){
+    const stack=el('div',null,'stack')
+    stack.append(...suggested.slice(0,5).map(i=>entryRow(i,people)))
+    contextPanel('Suggested tasks',stack,...suggested.length>5?[button('See all '+suggested.length,()=>{taskFilter='Suggested';route()},'plain')]:[])
+  }
+  const waiting=reviewTiles(data)
+  if(!task && filter!=='Review' && waiting.length)contextPanel('For review',...waiting)
 }
 
 function infoRow(label,value) {
@@ -292,17 +363,22 @@ async function settingsPage(seq,hash) {
   if(seq!==generation)return
   view('preferences')
   if(data)showStatus(data)
-  const sections=[
-    ['devices','Pocket & gateways','device'],['connect','Connection setup','sync'],['sync','Sync preferences','sync'],
-    ['health','Health & troubleshooting','check'],['providers','AI Providers','star'],['models','Local AI models','star'],['jobs','Processing queue & history','tasks'],
-    ['studio','Processing Studio','wave'],['appearance','Appearance','today'],['account','Account & security','people'],
-    ['privacy','Privacy & retention','settings']]
+  const groups={
+    'Pocket & sync':[['devices','Pocket & gateways','device','Battery, storage and last sync'],['connect','Connection setup','link','Link a paired Mac step by step'],
+      ['sync','Sync preferences','sync','Wi-Fi or Bluetooth transfers'],['health','Health & troubleshooting','pulse','Check the server, worker and failures']],
+    'AI & processing':[['providers','AI Providers','star','Manual analysis with your own accounts'],['models','Local AI models','chip','Transcription and summary models'],
+      ['jobs','Processing queue & history','clock','Jobs, retries and reprocessing'],['studio','Processing Studio','wave','Watch or replay a processing run']],
+    'Account & app':[['appearance','Appearance','contrast','System, light or dark'],['account','Account & security','people','Password and upload keys'],
+      ['privacy','Privacy & retention','lock','What is stored and where']]}
+  const sections=Object.values(groups).flat()
   if(hash==='settings'){
     root.replaceChildren(el('h1','Settings'))
-    const group=el('div',null,'stack')
-    for(const [path,label,symbol] of sections)group.append(tile(label,null,symbol,()=>go(path)))
-    root.append(group)
-    contextPanel('Your library',tile('Private processing','Automatic processing stays in your lab.','device',()=>go('privacy')))
+    for(const [name,rows] of Object.entries(groups)){
+      const group=el('div',null,'stack')
+      for(const [path,label,symbol,detail] of rows)group.append(tile(label,detail,symbol,()=>go(path)))
+      root.append(el('h2',name,'group'),group)
+    }
+    contextPanel('Your library',tile('Private processing','Automatic processing stays in your lab.','lock',()=>go('privacy')))
     return
   }
   root.replaceChildren(more('‹ Settings','settings'),el('h1',sections.find(r=>r[0]===hash)?.[1]||'Settings'))
@@ -455,7 +531,13 @@ function initWorkspace(){
     findSeq++;clearTimeout(deferredSearch);deferredSearch=setTimeout(findAll,180)
   }
   $('journal-date').onchange=()=>{offset=0;route()}
+  document.addEventListener('click',e=>{
+    for(const box of document.querySelectorAll('.menu[open]'))
+      if(!box.contains(e.target)||e.target.closest('.menu button'))box.open=false
+  })
   document.addEventListener('keydown',e=>{
+    const open=e.key==='Escape' && document.querySelector('.menu[open]')
+    if(open){open.open=false;open.firstChild.focus()}
     if($('tabs').hidden||$('editor').open)return
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showSearch().catch(error)}
     if(e.altKey && /^[1-5]$/.test(e.key) && !$('finder').open){e.preventDefault();$('tabs').children[Number(e.key)-1].click()}

@@ -61,7 +61,7 @@ struct Chrome: ViewModifier {
     @EnvironmentObject var model: Model
     @EnvironmentObject var radio: Radio
     var symbol: String {
-        guard let level = radio.battery else { return "battery.0percent" }
+        guard let level = radio.battery else { return "waveform.slash" }
         return level > 75 ? "battery.100percent" : level > 50 ? "battery.75percent" : level > 25 ? "battery.50percent" : "battery.25percent"
     }
     func body(content: Content) -> some View {

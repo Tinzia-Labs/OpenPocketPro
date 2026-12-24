@@ -79,7 +79,7 @@ struct AIProviders: View {
                         Button("Continue with ChatGPT") { pair() }
                         if !code.isEmpty {
                             Text("On your Mac, run the helper from the project folder. Enter this one-time code privately within 15 minutes.")
-                            Text("python3 -m lab.connect_chatgpt --server " + model.server.url.absoluteString)
+                            Text(".venv-chatgpt/bin/python -m lab.connect_chatgpt --open --server " + model.server.url.absoluteString)
                                 .font(.caption.monospaced()).textSelection(.enabled)
                             Text(code).font(.body.monospaced()).textSelection(.enabled).privacySensitive()
                             Button("Check connection") { update("") }

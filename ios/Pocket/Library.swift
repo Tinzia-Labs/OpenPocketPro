@@ -7,19 +7,29 @@ func clock(_ seconds: Double) -> String {
         ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
         : String(format: "%d:%02d", n / 60, n % 60)
 }
-func wall(_ value: String) -> String { String(value.dropFirst(11).prefix(5)) }
-func dayTitle(_ date: String, today: String) -> String {
-    if date == today { return "Today" }
+private func utc(_ set: (DateFormatter) -> Void) -> DateFormatter {
     let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
     f.timeZone = TimeZone(identifier: "UTC")
-    f.dateFormat = "yyyy-MM-dd"
-    guard let d = f.date(from: date), let t = f.date(from: today) else { return date }
-    if t.timeIntervalSince(d) == 86_400 { return "Yesterday" }
-    let out = DateFormatter()
-    out.timeZone = TimeZone(identifier: "UTC")
-    out.setLocalizedDateFormatFromTemplate("EEEE MMMM d")
-    return out.string(from: d)
+    set(f)
+    return f
+}
+private let isoMinute = utc { $0.locale = Locale(identifier: "en_US_POSIX"); $0.dateFormat = "yyyy-MM-dd'T'HH:mm" }
+private let isoDay = utc { $0.locale = Locale(identifier: "en_US_POSIX"); $0.dateFormat = "yyyy-MM-dd" }
+private let shortTime = utc { $0.dateStyle = .none; $0.timeStyle = .short }
+/// Library timestamps are already wall time, so read and print them in one fixed zone.
+func wall(_ value: String) -> String {
+    isoMinute.date(from: String(value.prefix(16))).map(shortTime.string(from:)) ?? String(value.dropFirst(11).prefix(5))
+}
+func dayTitle(_ date: String, today: String, short: Bool = false) -> String {
+    guard let d = isoDay.date(from: String(date.prefix(10))), let t = isoDay.date(from: today) else { return date }
+    switch d.timeIntervalSince(t) {
+    case 0: return "Today"
+    case -86_400: return "Yesterday"
+    case 86_400: return "Tomorrow"
+    default:
+        let year = date.prefix(4) == today.prefix(4) ? "" : "y"
+        return utc { $0.setLocalizedDateFormatFromTemplate((short ? "MMM d" : "EEEE MMMM d") + year) }.string(from: d)
+    }
 }
 
 struct Row: View {
@@ -28,39 +38,40 @@ struct Row: View {
         NavigationLink {
             Detail(id: entry.id)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(wall(entry.start)).monospacedDigit().foregroundStyle(Pal.accent)
-                    if let duration = entry.duration { Text(clock(duration)).monospacedDigit().foregroundStyle(Pal.muted) }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(entry.title).font(.headline).foregroundStyle(Pal.ink)
+                    Spacer(minLength: 0)
                     if entry.marked == true {
-                        Image(systemName: "bookmark.fill").foregroundStyle(Pal.accent).accessibilityLabel("Bookmarked")
+                        Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(Pal.accent)
+                            .accessibilityLabel("Bookmarked")
                     }
-                    Spacer()
                     if entry.status != "ready" { Badge(text: entry.status.capitalized, warn: true) }
-                }.font(.caption.weight(.semibold))
-                Text(entry.title).font(.headline).foregroundStyle(Pal.ink)
-                if !entry.people.isEmpty {
-                    Label(entry.people.joined(separator: ", "), systemImage: "person.2").font(.caption)
-                        .foregroundStyle(Pal.muted)
                 }
+                (Text(wall(entry.start)).foregroundStyle(Pal.accent).fontWeight(.semibold)
+                    + Text(([entry.duration.map(clock), entry.people.isEmpty ? nil : entry.people.joined(separator: ", ")]
+                        .compactMap { $0 }).map { "  ·  " + $0 }.joined()).foregroundStyle(Pal.muted))
+                    .font(.footnote.monospacedDigit())
                 if !entry.summary.isEmpty {
-                    Text(entry.summary).font(.subheadline).lineLimit(3).foregroundStyle(Pal.muted)
+                    Text(entry.summary).font(.subheadline).lineLimit(2).foregroundStyle(Pal.muted).padding(.top, 1)
                 }
-            }.padding(.vertical, 4).frame(minHeight: Pal.touch, alignment: .leading)
+            }.padding(.vertical, 5).frame(minHeight: Pal.touch, alignment: .leading)
         }.row()
     }
 }
 
 struct RecentList: View {
     @EnvironmentObject var library: LibraryStore
+    @EnvironmentObject var model: Model
     var body: some View {
         List(library.recent) { entry in
             NavigationLink {
                 Detail(id: entry.id)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(String(entry.start.prefix(10)) + " · " + wall(entry.start)).font(.caption).foregroundStyle(Pal.muted)
-                    Text(entry.title).font(.headline)
+                    Text(entry.title).font(.headline).foregroundStyle(Pal.ink)
+                    Text(dayTitle(entry.start, today: model.today, short: true) + " · " + wall(entry.start))
+                        .font(.footnote).foregroundStyle(Pal.muted)
                 }
             }.row()
         }.screen().navigationTitle("Available offline")
@@ -219,6 +230,7 @@ struct AudioControls: View {
 
 struct Detail: View {
     @EnvironmentObject var model: Model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     let id: String
     let marker: Marker?
@@ -275,8 +287,18 @@ struct Detail: View {
             } else if notice == nil {
                 ProgressView().row()
             }
-        }.screen().navigationTitle("Conversation").inlineTitle()
+        }.screen().contentMargins(.top, 8, for: .scrollContent).navigationTitle("Conversation").inlineTitle()
             .playerBar(playback)
+            .toolbar {
+                ToolbarItem(placement: .trailing) {
+                    if let item {
+                        let marked = item.marked == true
+                        Button { Task { await metadata(["marked": !marked]) } } label: {
+                            Label(marked ? "Remove bookmark" : "Bookmark", systemImage: marked ? "bookmark.fill" : "bookmark")
+                        }.disabled(offline || saving)
+                    }
+                }
+            }
             .alert("Edit title", isPresented: $editing) {
                 TextField("Title", text: $title)
                 Button("Save") { Task { await metadata(["title": title]) } }
@@ -304,38 +326,44 @@ struct Detail: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text(item.title).font(.title2.bold()).foregroundStyle(Pal.ink)
-                HStack(spacing: 8) {
-                    Text(String(item.start.prefix(10)) + " · " + wall(item.start))
-                    if let d = item.duration { Text("· " + clock(d)).monospacedDigit() }
-                    if item.marked == true { Image(systemName: "bookmark.fill").foregroundStyle(Pal.accent) }
-                }.font(.caption).foregroundStyle(Pal.muted)
+                Text([dayTitle(item.start, today: model.today), wall(item.start), item.duration.map(clock)]
+                    .compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Pal.muted)
                 let names = Set(item.parts.flatMap { $0.people ?? [] }).sorted()
-                if !names.isEmpty { Label(names.joined(separator: ", "), systemImage: "person.2").font(.subheadline) }
+                if !names.isEmpty {
+                    Label(names.joined(separator: ", "), systemImage: "person.2.fill").labelStyle(.tight)
+                        .font(.subheadline).foregroundStyle(Pal.muted)
+                }
                 let sources = item.sources
+                let playLabel = Label(sources.count > 1 ? "Play · \(sources.count) files" : "Play original", systemImage: "play.fill")
+                    .labelStyle(.tight).foregroundStyle(Pal.surface).frame(maxWidth: .infinity, minHeight: 32)
+                // Stacked for large text. AnyLayout keeps a running download when the layout changes.
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                layout { listen(sources, playLabel) }.font(.subheadline.weight(.semibold)).padding(.top, 2)
                 if sources.count > 1 {
-                    Menu {
-                        ForEach(sources, id: \.recording) { part in
-                            Button(part.file) { play(part) }
-                        }
-                    } label: {
-                        Label("Play original · \(sources.count) recordings", systemImage: "play.circle.fill")
-                    }.disabled(offline)
                     Text("Each timestamp is relative to its original recording.")
                         .font(.caption).foregroundStyle(Pal.muted)
-                } else if let first = sources.first {
-                    Button { play(first) } label: {
-                        Label("Play original", systemImage: "play.circle.fill")
-                    }.buttonStyle(.borderedProminent).disabled(offline)
                 }
-                #if os(iOS)
-                OriginalDownload(sources: sources, offline: offline)
-                #endif
             }.padding(.vertical, 4)
             Picker("View", selection: $transcript) {
                 Text("Summary").tag(false)
                 Text("Transcript").tag(true)
             }.pickerStyle(.segmented)
         }.row()
+    }
+    @ViewBuilder func listen(_ sources: [Conversation.Part], _ label: some View) -> some View {
+        if sources.count > 1 {
+            Menu {
+                ForEach(sources, id: \.recording) { part in
+                    Button(part.file) { play(part) }
+                }
+            } label: { label }.buttonStyle(.borderedProminent).disabled(offline)
+        } else if let first = sources.first {
+            Button { play(first) } label: { label }.buttonStyle(.borderedProminent).disabled(offline)
+        }
+        #if os(iOS)
+            OriginalDownload(sources: sources, offline: offline)
+        #endif
     }
     func summary(_ item: Conversation) -> some View {
         Group {
@@ -355,7 +383,7 @@ struct Detail: View {
                 }
             }.row()
             ForEach(item.summary.sections) { section in
-                Section(section.title) {
+                Section {
                     ForEach(section.claims) { claim in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(claim.text).textSelection(.enabled)
@@ -366,23 +394,27 @@ struct Detail: View {
                             HStack {
                                 ForEach(claim.refs, id: \.self) { ref in
                                     if let i = item.index(ref: ref) {
-                                        Button(ref) {
+                                        Button {
                                             transcript = true
                                             play(item.parts[i])
-                                        }.buttonStyle(.bordered).controlSize(.small).disabled(offline)
-                                            .accessibilityLabel("Play supporting transcript line \(i + 1)")
+                                        } label: {
+                                            Label(clock(item.parts[i].start), systemImage: "play.fill").labelStyle(.tight)
+                                                .font(.caption.weight(.semibold).monospacedDigit())
+                                        }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).disabled(offline)
+                                            .accessibilityLabel("Play supporting transcript line \(i + 1) at " + clock(item.parts[i].start))
                                     }
                                 }
                             }
                         }.padding(.vertical, 2)
                     }
-                }.row()
+                } header: { Heading(section.title) }.row()
             }
         }
     }
     func lines(_ item: Conversation) -> some View {
         let multiple = item.sources.count > 1
         let highlight = playback.active ?? item.index(of: marker)
+        let voices = item.parts.reduce(into: [String]()) { if !$0.contains($1.who.joined()) { $0.append($1.who.joined()) } }
         return Section {
             ForEach(item.parts.indices, id: \.self) { i in
                 let part = item.parts[i]
@@ -391,11 +423,15 @@ struct Detail: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(multiple ? wall(part.local) + " · " + clock(part.start) : clock(part.start))
-                                .monospacedDigit()
                             Text(part.who.isEmpty ? "Unidentified" : part.who.joined(separator: ", "))
-                            if part.uncertain != 0 { Label("Uncertain", systemImage: "questionmark.circle").foregroundStyle(Pal.warn) }
-                        }.font(.caption.weight(.semibold)).foregroundStyle(Pal.accent)
+                                .foregroundStyle(Pal.voices[(voices.firstIndex(of: part.who.joined()) ?? 0) % Pal.voices.count])
+                            if part.uncertain != 0 {
+                                Label("Uncertain", systemImage: "questionmark.circle").labelStyle(.tight).foregroundStyle(Pal.warn)
+                            }
+                            Spacer()
+                            Text(multiple ? wall(part.local) + " · " + clock(part.start) : clock(part.start))
+                                .monospacedDigit().foregroundStyle(Pal.muted)
+                        }.font(.caption.weight(.semibold))
                         Text(part.text).foregroundStyle(Pal.ink)
                         // The original line always stays visible; a translation is added beneath when saved.
                         ForEach((part.translations ?? [:]).sorted { $0.key < $1.key }, id: \.key) { language, text in
@@ -415,25 +451,30 @@ struct Detail: View {
         } footer: { Text("Touch a line to hear it. Hold a line to split the conversation there.") }
     }
     func manage(_ item: Conversation) -> some View {
-        Section("Manage") {
-            Button("Edit title") {
-                title = item.title
-                editing = true
-            }
-            Button(item.marked == true ? "Remove bookmark" : "Bookmark") {
-                Task { await metadata(["marked": item.marked != true]) }
-            }
-            if let previous = item.previous {
-                Button("Merge into the previous conversation") { change = .merge(previous) }
-            }
-            NavigationLink("Correct speakers") { VoiceList(scope: .recordings(item.sources.map(\.recording))) }
-            NavigationLink("Analyze with AI provider") { AnalysisReview(source: item.id) }
-            Button("Regenerate summary") { Task { await summarize() } }
-            Button("Regenerate transcript") { change = .transcript }
-            if model.page?.trash_revision != nil {
-                ForEach(item.sources, id: \.recording) { source in
-                    DeleteSource(id: source.recording, name: source.file)
+        Group {
+            Section {
+                NavigationLink { AnalysisReview(source: item.id) } label: { RowLabel("Analyze with AI provider", "sparkles") }
+                NavigationLink { VoiceList(scope: .recordings(item.sources.map(\.recording))) } label: {
+                    RowLabel("Correct speakers", "person.2")
                 }
+                Button {
+                    title = item.title
+                    editing = true
+                } label: { RowLabel("Edit title", "pencil") }
+                if let previous = item.previous {
+                    Button { change = .merge(previous) } label: {
+                        RowLabel("Merge into the previous conversation", "arrow.triangle.merge")
+                    }
+                }
+                Button { Task { await summarize() } } label: { RowLabel("Regenerate summary", "arrow.clockwise") }
+                Button { change = .transcript } label: { RowLabel("Regenerate transcript", "text.badge.checkmark") }
+            } header: { Heading("Manage") }
+            if model.page?.trash_revision != nil {
+                Section {
+                    ForEach(item.sources, id: \.recording) { source in
+                        DeleteSource(id: source.recording, name: source.file)
+                    }
+                } footer: { Text("Deleted items can be restored from the end of the Journal.") }
             }
         }.row().disabled(offline || saving)
     }

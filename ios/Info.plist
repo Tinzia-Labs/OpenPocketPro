@@ -8,6 +8,18 @@
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>CFBundleShortVersionString</key><string>0.1</string>
  <key>CFBundleVersion</key><string>3</string>
+ <!-- Apple's URLSession chooses the hybrid group on supported OS releases.
+      Apply the protocol floor to both API calls and background uploads. -->
+ <key>NSAppTransportSecurity</key>
+ <dict>
+  <key>NSExceptionDomains</key>
+  <dict>
+   <key>pocket.tinzia.com</key>
+   <dict>
+    <key>NSExceptionMinimumTLSVersion</key><string>TLSv1.3</string>
+   </dict>
+  </dict>
+ </dict>
  <key>LSRequiresIPhoneOS</key><true/>
  <key>UILaunchScreen</key><dict/>
  <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>

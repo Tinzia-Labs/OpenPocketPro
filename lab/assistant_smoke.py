@@ -49,8 +49,7 @@ def check(root):
                 db.execute("INSERT INTO entries VALUES(?,?,?,?,?,'normal',NULL,NULL,'personal',NULL,1)",
                            (eid, eid, kind, "entry-" + eid, state))
 
-        token, other = (c.post(f"/api/account/assistants/{name}/key", headers=owner).json()["key"]
-                        for name in ("claude", "chatgpt"))
+        token = c.post(make, headers=owner).json()["key"]
         c.cookies.clear()
         seen = []
 
@@ -85,14 +84,9 @@ def check(root):
             assert c.get(path, headers=bearer).status_code == 401, path
         for path in ("/api/recordings", "/api/entries", "/api/search", "/api/gateway/status", make):
             assert c.post(path, headers=bearer, content=b"{}").status_code == 401, path
-        for path, right, wrong, origin in (("/mcp", token, other, "https://claude.ai"),
-                                           ("/mcp/chatgpt", other, token, "https://chatgpt.com")):
-            assert c.get(path).status_code == c.delete(path).status_code == 405
-            for value, sent, code in ((right, origin, 200), (wrong, origin, 401), (right, "https://evil.example", 403)):
-                r = c.post(path, headers={"Authorization": "Bearer " + value, "Origin": sent}, json=hello)
-                assert r.status_code == code, (path, sent, r.status_code)
-        assert c.post("/mcp?name=chatgpt", headers={"Authorization": "Bearer " + other}, json=hello).status_code == 401
-        assert c.post("/%6Dcp/chatgpt", headers={"Authorization": "Bearer " + other}, json=hello).status_code == 200
+        assert c.get("/mcp").status_code == c.delete("/mcp").status_code == 405
+        for path in ("/mcp/chatgpt", "/mcp/chatgpt/token"):
+            assert c.post(path, headers=bearer, json=hello).status_code in (400, 401), path
         raw(hello, 403, Origin="https://evil.example")
         raw(hello, Origin="https://claude.ai")
 
@@ -157,13 +151,12 @@ def check(root):
         use("get_conversation", True, id=cid)
         claude, chatgpt = c.get("/api/account").json()["assistants"]
         assert claude["lookups"] > 20 and claude["prefix"] == token[:8] and "token_hash" not in claude
-        assert chatgpt["lookups"] == 0 and chatgpt["prefix"] == other[:8]
+        assert chatgpt == {"name": "chatgpt"}
         old, token = token, c.post(make, headers=owner).json()["key"]
         assert c.post("/mcp", headers={"Authorization": "Bearer " + old}, json=hello).status_code == 401
         assert legacy("tools/list")["result"]
         assert c.post("/api/account/assistants/claude/revoke", headers=owner).is_success
         assert c.post("/mcp", headers={"Authorization": "Bearer " + token}, json=hello).status_code == 401
-        assert c.post("/mcp/chatgpt", headers={"Authorization": "Bearer " + other}, json=hello).is_success
 
         # The first release's single key keeps working after the upgrade, and stays off once revoked.
         with app.database() as db:
@@ -177,7 +170,7 @@ def check(root):
         with app.database() as db:
             assistant.migrate(db)
         assert c.post("/mcp", headers={"Authorization": "Bearer " + token}, json=hello).status_code == 401
-        print("PASS · assistant access, both protocols, lookups, privacy, deletion, revocation, separate keys, upgrade")
+        print("PASS · assistant access, both protocols, lookups, privacy, deletion, revocation, upgrade")
 
 
 if __name__ == "__main__":

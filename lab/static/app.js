@@ -38,7 +38,11 @@ async function api(url, body, headers = {}) {
     throw Error(url === '/api/session' ? 'Check your username and password.' :
       url === '/api/setup' ? 'Check the setup key.' : 'Your session expired. Sign in again.')
   }
-  if (!res.ok) throw Error((await res.json().catch(()=>({}))).detail || 'Request failed')
+  if (!res.ok) {
+    // Rejected values arrive as a list, often because this page is older than the server.
+    const {detail} = await res.json().catch(()=>({}))
+    throw Error(typeof detail === 'string' ? detail : 'That did not work. Reload this page and try again.')
+  }
   return res.json()
 }
 function recorded(r) {
@@ -423,16 +427,19 @@ $('person-form').onsubmit = async e => {
 }
 function assistantRow(a) {
   const [title, path] = {claude:['Claude','/mcp'], chatgpt:['ChatGPT','/mcp/chatgpt']}[a.name]
-  const url = '/api/account/assistants/' + a.name, on = !!a.prefix
+  const url = '/api/account/assistants/' + a.name, on = !!a.created, signsIn = a.name === 'chatgpt'
   const row = document.createElement('div')
   row.className = 'key-row'
   const label = document.createElement('span')
   label.textContent = title + (!on ? ' · Off' : ' · On · ' +
     (a.used ? `Last used ${new Date(a.used*1000).toLocaleString()} · Lookups: ${a.lookups}` : 'Not used yet'))
   const create = document.createElement('button')
-  create.textContent = on ? 'Replace key' : 'Create key'
+  create.textContent = signsIn ? 'How to connect' : on ? 'Replace key' : 'Create key'
   create.setAttribute('aria-label', create.textContent + ' for ' + title)
-  create.onclick = async () => {
+  create.onclick = signsIn ? () => {
+    $('new-assistant-key').hidden = false
+    $('new-assistant-key').textContent = `In ${title}, add a custom MCP server with this address and choose OAuth:\n${location.origin}${path}\n${title} then brings you here to sign in and approve. There is no key to copy.`
+  } : async () => {
     if (on && !confirm(`Replace the ${title} key? The current one stops working right away.`)) return
     try {
       const result = await api(url + '/key', '')
@@ -441,7 +448,8 @@ function assistantRow(a) {
       await openSettings()
     } catch(e) { error(e) }
   }
-  row.append(label, create)
+  row.append(label)
+  if (!signsIn || !on) row.append(create)
   if (on) {
     const revoke = document.createElement('button')
     revoke.textContent = 'Turn off'

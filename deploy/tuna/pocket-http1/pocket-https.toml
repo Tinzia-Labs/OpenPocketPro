@@ -32,6 +32,20 @@
   [http.routers.openpocketChatGPT.tls]
     certResolver = "cf"
 
+# ChatGPT's approval page. ChatGPT may open it as a popup, and no other site may frame it.
+[http.middlewares.pocket-approval-headers.headers.customResponseHeaders]
+  Cross-Origin-Opener-Policy = "unsafe-none"
+  Content-Security-Policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+  X-Frame-Options = "DENY"
+[http.routers.openpocketApproval]
+  rule = "Host(`pocket.tinzia.com`) && Path(`/oauth/authorize`)"
+  priority = 1002
+  entryPoints = ["websecure"]
+  service = "openpocketpro"
+  middlewares = ["pocket-approval-headers","chain-no-auth"]
+  [http.routers.openpocketApproval.tls]
+    certResolver = "cf"
+
 [http.serversTransports.pocketOrigin]
   serverName = "pocket-origin.internal"
   rootCAs = ["/etc/traefik/certs/pocket-origin-ca.pem"]

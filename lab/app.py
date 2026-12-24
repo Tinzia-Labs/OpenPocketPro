@@ -1,7 +1,7 @@
 """Single-process private Pocket library and durable inference worker."""
 import asyncio
 from . import recovery, trash
-from . import assistant, daily, studio, organizer, search, providers
+from . import assistant, daily, oauth, studio, organizer, search, providers
 import collections
 import hashlib
 import hmac
@@ -1369,5 +1369,6 @@ studio.register(app, database, owner)
 organizer.register(app, database, owner, speaker_groups)
 search.register(app, database, owner)
 assistant.register(app, database, owner, digest)
+oauth.register(app, database, owner, digest)
 providers.register(app, database, owner, ROOT)
 app.mount("/", StaticFiles(directory=STATIC, html=True))

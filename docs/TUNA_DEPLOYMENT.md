@@ -199,6 +199,17 @@ Downtime was 1.2 seconds. The backup is `/var/backups/openpocketpro-20261224T195
 are in `/etc/traefik/backup-pre-chatgpt` on CT2520. Before returning to the previous release, copy the Claude
 row back into `assistant_key`, or create a new Claude key afterwards.
 
+## December 24 release: ChatGPT sign-in
+
+The previous release gave ChatGPT a fixed key, which it cannot send. This release replaces that key with the
+OAuth sign-in described in [API.md](API.md#chatgpt-sign-in) and adds the `oauth_tokens` table. The unused key was
+removed. The Claude key was unchanged. The token endpoint sits under `/mcp/chatgpt`, so the existing OpenAI
+allowlist covers it. The `openpocketApproval` router keeps other sites from framing the approval page and lets
+ChatGPT open it as a popup.
+
+`python -m lab.oauth_smoke` passed on Tuna before the switch. Downtime was 1.2 seconds. The backup is
+`/var/backups/openpocketpro-20261224T201250Z`. Earlier routes are in `/etc/traefik/backup-pre-oauth` on CT2520.
+
 ## Replacement machine rehearsal
 
 On 2026-12-24 the nightly Proxmox Backup Server copy of CT2593 was restored to a

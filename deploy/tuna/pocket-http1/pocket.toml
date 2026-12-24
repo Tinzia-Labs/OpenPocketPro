@@ -23,6 +23,18 @@
   service = "openpocketpro"
   middlewares = ["pocket-chatgpt-only","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
 
+# ChatGPT's approval page. ChatGPT may open it as a popup, and no other site may frame it.
+[http.middlewares.pocket-approval-headers.headers.customResponseHeaders]
+  Cross-Origin-Opener-Policy = "unsafe-none"
+  Content-Security-Policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+  X-Frame-Options = "DENY"
+[http.routers.openpocketApproval]
+  rule = "Host(`pocket.tinzia.com`) && Path(`/oauth/authorize`)"
+  priority = 1002
+  entryPoints = ["pocket"]
+  service = "openpocketpro"
+  middlewares = ["pocket-approval-headers","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
+
 [http.middlewares.pocket-https.headers.customRequestHeaders]
   X-Forwarded-Proto = "https"
   X-Forwarded-Port = "443"

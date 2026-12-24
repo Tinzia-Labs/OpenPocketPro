@@ -15,7 +15,7 @@ and keys out of logs and analytics. Responses are private and must not be cached
   across launches only if the user opted in. Sign out with the API before discarding it.
 * Upload keys are separate bearer credentials. They authorize only the two gateway operations
   below. They cannot search, list, read, export or administer the library.
-* Optional assistant keys are also separate bearer credentials. Each authorizes only its own MCP path.
+* Optional assistant credentials are also separate. Each authorizes only its own MCP path.
 * Successful requests return HTTP 200 unless noted. Errors use `{detail: string | validation[]}`.
   Handle 400 invalid value, 401 missing session or incorrect credentials, 403 missing header,
   404 missing or superseded object, 409 busy/stale, 413 too large, 415 unsupported media,
@@ -82,14 +82,15 @@ gateway's state by active key ID. Unknown data should remain unknown.
 ## Assistant access (MCP)
 
 Assistants such as Claude Duet and ChatGPT can read the library through MCP. Each is off until the
-owner creates its key under Account. Claude uses `/mcp` and ChatGPT uses `/mcp/chatgpt`. A key is a
-separate bearer credential that opens only its own path, and no other credential opens that path.
+owner connects it. Claude uses `/mcp` with a fixed key created under Account. ChatGPT cannot send a
+fixed key, so it uses `/mcp/chatgpt` and signs in with OAuth. Each credential opens only its own path,
+and no other credential opens that path.
 
 | Operation | Inputs | Success |
 | --- | --- | --- |
-| POST `/api/account/assistants/{name}/key` | Owner session, `claude` or `chatgpt`, empty body | `{key}`, shown once. Replaces that assistant's earlier key |
+| POST `/api/account/assistants/claude/key` | Owner session, empty body | `{key}`, shown once. Replaces the earlier key |
 | POST `/api/account/assistants/{name}/revoke` | Owner session, `claude` or `chatgpt`, empty body | OK. Access ends at once |
-| POST `/mcp`, `/mcp/chatgpt` | That assistant's key, one JSON-RPC message up to 64 KiB | MCP result. GET and DELETE return 405 |
+| POST `/mcp`, `/mcp/chatgpt` | That assistant's key or access token, one JSON-RPC message up to 64 KiB | MCP result. GET and DELETE return 405 |
 
 `GET /api/account` includes `assistants`: `{name}` when off, otherwise `{name,prefix,created,used?,lookups}`.
 
@@ -114,9 +115,26 @@ To connect Claude:
 4. Keep approval on for connectors that can send, buy or change something. Recorded speech can
    contain text that looks like an instruction.
 
-To connect ChatGPT, create the ChatGPT key and add a custom MCP server with the address
-`https://pocket.tinzia.com/mcp/chatgpt` and the key as its bearer token. OpenAI's help page limits this to
-some plans, and its developer page says only OAuth is supported, so availability depends on the account.
+To connect ChatGPT, add a custom MCP server on the ChatGPT website with the address
+`https://pocket.tinzia.com/mcp/chatgpt` and choose OAuth. ChatGPT opens OpenPocketPro, where the owner signs in
+and approves. OpenAI limits custom servers to some plans. The desktop app's own MCP form connects from the computer
+instead of from OpenAI, so it is refused.
+
+### ChatGPT sign-in
+
+| Operation | Access | Purpose |
+| --- | --- | --- |
+| GET `/.well-known/oauth-protected-resource/mcp/chatgpt` | Public | Resource metadata, also at the root well-known path |
+| GET `/.well-known/oauth-authorization-server` | Public | Authorization server metadata |
+| GET `/oauth/authorize` | Public page | Sign-in and approval. Holds no private data |
+| POST `/api/oauth/authorize` | Owner session and `X-Pocket` | Checks a request, then allows or denies it |
+| POST `/mcp/chatgpt/token` | OpenAI addresses | Exchanges a code or refresh token |
+
+There is no client registration. Only ChatGPT's published client and return addresses are accepted, and
+S256 PKCE is required. Codes last two minutes and work once. Access tokens last one hour. Refresh tokens rotate
+and last 30 days from their last use. Reusing a code, or a refresh token more than a minute after its first use,
+ends the connection. Only token hashes are stored. A new approval replaces the earlier one.
+Set `POCKET_PUBLIC_URL` when the site is not `https://pocket.tinzia.com`.
 
 Everything the assistant reads leaves the private network and goes to its provider.
 

@@ -91,3 +91,52 @@ original HTTP/2 path. No shared listener timeout was increased.
   the dynamic directory. Verify the regular HTTPS route before disabling
   the secondary unit. A future proxy release with per-router read timeouts
   can simplify this deployment after validation.
+
+## Hybrid TLS acceptance for the PWA and iPhone
+
+CT2520 terminates TLS for both the HTTP/2 web route and the HTTP/1.1
+upload router. Keep the primary Traefik build on a supported Go release
+with hybrid TLS enabled (Go 1.24 added X25519MLKEM768 by default).
+Leave `curvePreferences` unset in the effective TLS options. Check the
+shared default as well as router overrides for classical-only lists
+and check for `GODEBUG=tlsmlkem=0`. Do not replace the shared default
+for other sites or switch the HostRegexp rule to Host. The latter
+would interfere with the upload route. Keep certificate verification,
+SNI and ALPN intact. The loopback listener does not terminate TLS.
+
+Before rolling out the iPhone build, and after each ingress update, run
+from the client network with OpenSSL 3.5 or newer. Check each address
+if split DNS or an additional proxy is present.
+
+```sh
+python3 scripts/verify_pocket_tls.py
+# Direct ingress check using its actual IP while retaining SNI and trust checks
+python3 scripts/verify_pocket_tls.py --connect "${CT2520_IP}:443"
+```
+
+Require six passes. Each route must negotiate X25519MLKEM768 when
+offered both shares in either order and still accept X25519 from a
+classical TLS 1.3 client. This checks fresh TLS handshakes only. It sends
+no HTTP content, identifiers, or audio. A failing result blocks acceptance.
+Check DNS, the certificate chain, OpenSSL version, effective TLS options
+and proxy build before changing configuration. Repeat the authenticated
+sync test separately. Preserve queued files during any rollback.
+
+iOS 26+ URLSession advertises the hybrid share automatically. The app's
+ATS minimum for pocket.tinzia.com is TLS 1.3, including background uploads.
+Custom hosts retain system defaults. Browsers negotiate before JavaScript
+runs. Check the actual browser connection's key exchange in DevTools.
+For device acceptance, confirm the selected ServerHello group on a fresh
+iPhone connection to each route using ingress-side TLS metadata, without
+logging payloads. Record version, route and group. TLS 1.3 alone is
+insufficient evidence. Older clients may negotiate classical key exchange.
+
+Coverage ends at the TLS terminator. The current private upstream to
+CT2593 is HTTP. A separate rollout needs a trusted origin certificate,
+hostname verification and HTTPS on both upstream definitions before
+claiming protection on that hop. These checks do not cover HTTP/3,
+recorder Bluetooth/Wi-Fi, storage, inference traffic or certificate signatures.
+
+References: [Apple](https://support.apple.com/en-us/122756),
+[Traefik](https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-options/),
+[Go TLS](https://pkg.go.dev/crypto/tls#Config).

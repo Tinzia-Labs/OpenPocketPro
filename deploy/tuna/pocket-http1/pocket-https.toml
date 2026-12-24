@@ -8,7 +8,12 @@
     [[http.routers.openpocketpro.tls.domains]]
       main = "pocket.tinzia.com"
 
+[http.serversTransports.pocketOrigin]
+  serverName = "pocket-origin.internal"
+  rootCAs = ["/etc/traefik/certs/pocket-origin-ca.pem"]
+
 [http.services.openpocketpro.loadBalancer]
   passHostHeader = true
+  serversTransport = "pocketOrigin"
   [[http.services.openpocketpro.loadBalancer.servers]]
-    url = "http://192.168.25.92:8266/"
+    url = "https://192.168.25.92:8266/"

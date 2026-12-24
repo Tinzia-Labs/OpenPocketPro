@@ -9,10 +9,10 @@ managed by Docker Compose.
 | Application source | `/opt` |
 | Persistent library and SQLite database | `/var/lib/openpocketpro` |
 | Environment configuration | `/etc/openpocketpro.env` |
-| Local health check | `http://127.0.0.1:8266/healthz` |
+| Local health check | `curl --cacert /etc/openpocketpro-tls/ca.pem --resolve pocket-origin.internal:8266:127.0.0.1 https://pocket-origin.internal:8266/healthz` |
 
-The deployment verified on 2026-12-22 runs release
-`25867db1ea5bd4510594fbce0ce32df6494e0f10`. The running release identifier is
+The deployment verified on 2026-12-24 runs release
+`15f8509952e381cd0426779366858ddfc49216b8`. The running release identifier is
 recorded at `/opt/.deployed-commit` because the native installation does not
 contain Git metadata.
 
@@ -131,11 +131,57 @@ iPhone connection to each route using ingress-side TLS metadata, without
 logging payloads. Record version, route and group. TLS 1.3 alone is
 insufficient evidence. Older clients may negotiate classical key exchange.
 
-Coverage ends at the TLS terminator. The current private upstream to
-CT2593 is HTTP. A separate rollout needs a trusted origin certificate,
-hostname verification and HTTPS on both upstream definitions before
-claiming protection on that hop. These checks do not cover HTTP/3,
+The hop from CT2520 to CT2593 has its own TLS connection, described below.
+These checks do not cover HTTP/3,
 recorder Bluetooth/Wi-Fi, storage, inference traffic or certificate signatures.
+
+## December 24 release: delete and restore
+
+CT2593 moved from `25867db` to `15f8509` with 1.4 seconds of downtime. All 39
+files in `/opt/lab` match the commit. The release adds the tables
+`recording_trash` and `trash_state` and the views `library_recordings` and
+`library_entries`. It does not rewrite existing rows. Deleting hides a recording
+until it is restored. It never erases audio or text and frees no space.
+
+The backup is `/var/backups/openpocketpro-20261224T064632Z`. Its isolated restore
+passed with 29 originals. The folder also holds `library.sqlite3.at-cutover`. On
+a private copy of the library, all 29 recordings were deleted and restored in
+both modes without losing a task, memory or source link. Each action took about
+0.2 seconds. The copy was removed.
+
+For an ordinary rollback restore only `/opt/lab` and `/opt/.deployed-commit`.
+Deleted recordings then reappear until the release is installed again. Do not
+restore the data archive unless the library is damaged. It would drop later
+recordings and return the ChatGPT session to an older rotating token.
+
+This release does not fix the damaged-original acknowledgement found by
+`ios/Tests/ReceiptIntegrity.py`. Keep originals on Pocket.
+
+## Authenticated TLS from CT2520 to CT2593
+
+Live since 2026-12-24. Uvicorn terminates TLS on port 8266 through
+[`origin-tls.conf`](../deploy/tuna/origin-tls.conf). Both Traefik processes trust
+`/etc/traefik/certs/pocket-origin-ca.pem` and require the name
+`pocket-origin.internal`. Never set `insecureSkipVerify`. The leaf and key are in
+`/etc/openpocketpro-tls`, readable by root and the `pocket` group. The CA key was
+discarded after signing.
+
+**The leaf expires on 2028-12-22.** To renew, issue a new CA and leaf, install the
+CA on CT2520 and the leaf on CT2593 together, then restart `openpocketpro`.
+
+Before the switch, a temporary Traefik and an empty copy of the app returned 200
+with the correct name and 500 with a wrong name or without the CA. An upload of
+68 seconds matched its SHA-256. After the switch, the live hop negotiated TLS 1.3
+with X25519MLKEM768, plain HTTP to port 8266 was refused, both public routes
+returned 200, and all six public TLS checks passed. The slow upload was not
+repeated on the live route, to avoid adding a test recording to the library.
+
+To roll back, remove
+`/etc/systemd/system/openpocketpro.service.d/origin-tls.conf`, run
+`systemctl daemon-reload`, restart `openpocketpro`, and copy the two files in
+`/etc/traefik/backup-pre-origin-tls` on CT2520 back to
+`/etc/traefik/dynamic/pocket.toml` and
+`/etc/openpocket-ingress/routes/pocket.toml`. Both sides must change together.
 
 References: [Apple](https://support.apple.com/en-us/122756),
 [Traefik](https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-options/),

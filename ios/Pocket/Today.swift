@@ -73,7 +73,8 @@ struct Today: View {
             } else if model.libraryError == nil {
                 ProgressView().row()
             }
-        }.screen().contentMargins(.top, 8, for: .scrollContent).navigationTitle("Today").inlineTitle().refreshable { await model.refresh() }
+        }.screen().contentMargins(.top, 8, for: .scrollContent).navigationTitle("Today").inlineTitle()
+            .toolbar { ToolbarItem(placement: .principal) { Lockup() } }.refreshable { await model.refresh() }
             .navigationDestination(isPresented: $reviewing) { AnalysisReview(source: model.today, briefing: true) }
     }
     var dateLine: String {
@@ -83,33 +84,29 @@ struct Today: View {
         return f.string(from: Date())
     }
     func briefing(_ page: Page) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            Waves().stroke(Pal.mint.opacity(0.4), lineWidth: 0.7)
-                .mask(LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing))
-                .frame(maxWidth: 260, maxHeight: 130).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Daily briefing", systemImage: "sparkles").labelStyle(.tight).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Pal.mint)
-                if let overview = day?.overview {
-                    Text(overview).font(.title3).textSelection(.enabled)
-                } else if let digest = day?.digest, !digest.isEmpty {
-                    ForEach(digest) { Text("• " + $0.title) }
-                } else if let day, day.pending > 0 {
-                    Text("\(day.pending) conversations still processing.")
-                } else {
-                    Text(model.cached != nil ? "No briefing in the offline copy." : "No conversations yet today.")
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Daily briefing", systemImage: "sparkles").labelStyle(.tight).font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(hex: "#D9FBF8"))
+            if let overview = day?.overview {
+                Text(overview).font(.title3).textSelection(.enabled)
+            } else if let digest = day?.digest, !digest.isEmpty {
+                ForEach(digest) { Text("• " + $0.title) }
+            } else if let day, day.pending > 0 {
+                Text("\(day.pending) conversations still processing.")
+            } else {
+                Text(model.cached != nil ? "No briefing in the offline copy." : "No conversations yet today.")
+            }
+            HStack(spacing: 10) {
+                Button { model.tab = .journal } label: { Text("Open Journal").frame(minHeight: 30) }
+                    .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(Pal.blue)
+                if day != nil, model.cached == nil {
+                    Button { reviewing = true } label: {
+                        Label("Review with AI", systemImage: "sparkles").labelStyle(.tight).frame(minHeight: 30)
+                    }.buttonStyle(.borderedProminent).tint(Pal.midnight.opacity(0.35))
                 }
-                HStack(spacing: 10) {
-                    Button { model.tab = .journal } label: { Text("Open Journal").frame(minHeight: 30) }
-                        .buttonStyle(.borderedProminent).tint(Pal.mint).foregroundStyle(Pal.midnight)
-                    if day != nil, model.cached == nil {
-                        Button { reviewing = true } label: {
-                            Label("Review with AI", systemImage: "sparkles").labelStyle(.tight).frame(minHeight: 30)
-                        }.buttonStyle(.bordered).tint(.white)
-                    }
-                }.font(.subheadline.weight(.semibold)).padding(.top, 4)
-            }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white).padding(20)
-        }.background(Pal.tide).clipShape(RoundedRectangle(cornerRadius: Pal.hero))
+            }.font(.subheadline.weight(.semibold)).padding(.top, 4)
+        }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white).padding(20)
+            .background { Tide() }.clipShape(RoundedRectangle(cornerRadius: Pal.hero))
             .padding(.vertical, 4)
     }
     @ViewBuilder func sync(_ page: Page) -> some View {

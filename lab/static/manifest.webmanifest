@@ -1,9 +1,9 @@
 {
   "name": "OpenPocketPro", "short_name": "Pocket", "start_url": "/", "display": "standalone",
-  "background_color": "#0b1221", "theme_color": "#101c32",
+  "background_color": "#0b1424", "theme_color": "#111d32",
   "icons": [
-    {"src": "/pocket-wave-192.png", "type": "image/png", "sizes": "192x192"},
-    {"src": "/pocket-wave-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable"},
-    {"src": "/icon.svg?v=wave", "type": "image/svg+xml", "sizes": "any"}
+    {"src": "/pocket-wave-192.png?v=2", "type": "image/png", "sizes": "192x192"},
+    {"src": "/pocket-wave-512.png?v=2", "type": "image/png", "sizes": "512x512", "purpose": "any maskable"},
+    {"src": "/icon.svg?v=2", "type": "image/svg+xml", "sizes": "any"}
   ]
 }

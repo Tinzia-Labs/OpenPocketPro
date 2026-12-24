@@ -91,7 +91,7 @@ struct Dashboard: View {
                 } label: {
                     Label(model.busy ? "Checking Pocket…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
                         .frame(maxWidth: .infinity, minHeight: Pal.touch)
-                }.buttonStyle(.borderedProminent).disabled(model.busy)
+                }.buttonStyle(.brand).disabled(model.busy)
             }.row()
             Section("Device") {
                 LabeledContent("Firmware", value: radio.firmware ?? "Unreported")
@@ -338,7 +338,7 @@ struct Wizard: View {
                         }
                         if check.result != .passed { Text(check.tip).font(.caption) }
                     }
-                    Button("Finish setup") { finish() }.buttonStyle(.borderedProminent)
+                    Button("Finish setup") { finish() }.buttonStyle(.brand)
                 }
                 if pending && step != 1 { ProgressView("Checking…") }
             }.screen().navigationTitle(headings[step])
@@ -408,7 +408,7 @@ struct Wizard: View {
                 } label: {
                     Text(libraryOnly ? "Open library" : "Verify and continue").fontWeight(.semibold)
                         .frame(maxWidth: .infinity, minHeight: 36)
-                }.buttonStyle(.borderedProminent).disabled(pending)
+                }.buttonStyle(.brand).disabled(pending)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
         }
@@ -436,7 +436,7 @@ struct Wizard: View {
                     Text(radio.findingPocket && radio.power == .poweredOn ? "Stop scan"
                          : triedScan ? "Scan again" : "Allow Bluetooth and scan")
                         .frame(maxWidth: .infinity, minHeight: Pal.touch)
-                }.buttonStyle(.borderedProminent).disabled(pending)
+                }.buttonStyle(.brand).disabled(pending)
                 if pending {
                     ProgressView("Connecting to Pocket…")
                 } else if triedScan {

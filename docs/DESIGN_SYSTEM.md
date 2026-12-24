@@ -8,22 +8,30 @@ Version 1 uses sRGB. A client can bundle the file for use before sign-in.
 
 | Role | Light | Dark | Use |
 | --- | --- | --- | --- |
-| bg | #F3F6FA | #0B1221 | Window |
-| surface | #FFFFFF | #141F33 | Cards, navigation, forms |
-| lift | #EAF0F6 | #1C2B42 | Grouped controls |
-| ink | #142139 | #EDF4FF | Primary text |
-| muted | #50617A | #ADBED4 | Secondary text |
-| line | #DBE3ED | #2A3953 | Internal separators |
-| accent | #006C60 | #65E6C9 | Links, active states, primary actions |
-| tint | #DCF6EF | #133C40 | Selected backgrounds, audio badges |
+| bg | #F1F6F8 | #0B1424 | Window |
+| surface | #FFFFFF | #14223A | Cards, navigation, forms |
+| lift | #E6EFF4 | #1C2E4B | Grouped controls |
+| ink | #111D32 | #EEF5FC | Primary text |
+| muted | #4C5F78 | #A9BDD4 | Secondary text |
+| line | #D8E4EC | #273B59 | Internal separators |
+| accent | #0F5DB4 | #14CFC4 | Links, active states, primary actions |
+| tint | #DCF3F7 | #0F3A4E | Selected backgrounds, audio badges |
 | warn / warnbg | #944A13 / #FFF2DF | #FFC586 / #412E24 | Problems requiring attention |
-| violet | #6453AD | #BBB0FF | Secondary audio accents |
+| violet | #5B4FC7 | #A9A2FF | Secondary audio accents |
 
-The fixed brand colors are midnight #101C32 and mint #65E6C9. Use mint on
-midnight or midnight on mint. Use the theme-specific accent on ordinary
-surfaces. The app mark combines a pocket outline with three waveform strokes.
-The illustrated wave on the briefing card is decorative. Only Studio's
-playback waveform represents audio samples.
+The fixed brand colors are cyan #14CFC4, ocean #0A9CC8, deep blue #1267C5,
+midnight #111D32, ice #F1F6F8 and white. White text on cyan is only 1.95:1 and
+on ocean 3.18:1, so never put white text on either. Light accent text is one
+step darker than deep blue so it stays above 4.5:1 on tinted buttons. Main
+buttons run from #0B7DAB to deep blue with white labels. The briefing card
+runs from #05687A through #0A6AA2 to #1257AD.
+
+The app mark is an O and P joined by a wave, with sound bars above it. Use
+`icon.svg` with eight bars at 100 pixels or larger. Use `favicon.svg` and the
+transparent `mark.svg`, both with five heavier bars, below that. App icons are
+square and opaque because iOS and Android apply their own mask. The PNG files
+are rendered from the same drawings. The waves and bars on the briefing card
+are decorative. Only Studio's playback waveform represents audio samples.
 
 ## Layout and type
 

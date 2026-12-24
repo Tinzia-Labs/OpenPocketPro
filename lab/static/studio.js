@@ -48,13 +48,13 @@ export function mount(root, id, {el, button, api, audioClock, expired}) {
     ctx.clearRect(0,0,960,130)
     if (analyser && !player.paused && !reduced.matches) {
       analyser.getFloatTimeDomainData(samples)
-      ctx.strokeStyle = '#9af0cb'
+      ctx.strokeStyle = '#14cfc4'
       ctx.lineWidth = 2.5
       ctx.beginPath()
       samples.forEach((sample,i) => ctx.lineTo(i*960/samples.length,65+sample*63))
       ctx.stroke()
     } else {
-      ctx.fillStyle = '#b9e1d7'
+      ctx.fillStyle = '#bccbdf'
       ctx.textAlign = 'center'
       ctx.font = '28px system-ui'
       ctx.fillText(player.paused ? 'Play to hear the original recording' : 'Playing original audio',480,76)

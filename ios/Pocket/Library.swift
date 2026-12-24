@@ -335,7 +335,7 @@ struct Detail: View {
                 }
                 let sources = item.sources
                 let playLabel = Label(sources.count > 1 ? "Play · \(sources.count) files" : "Play original", systemImage: "play.fill")
-                    .labelStyle(.tight).foregroundStyle(Pal.surface).frame(maxWidth: .infinity, minHeight: 32)
+                    .labelStyle(.tight).frame(maxWidth: .infinity, minHeight: 32)
                 // Stacked for large text. AnyLayout keeps a running download when the layout changes.
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
@@ -357,9 +357,9 @@ struct Detail: View {
                 ForEach(sources, id: \.recording) { part in
                     Button(part.file) { play(part) }
                 }
-            } label: { label }.buttonStyle(.borderedProminent).disabled(offline)
+            } label: { label }.menuStyle(.button).buttonStyle(.brand).disabled(offline)
         } else if let first = sources.first {
-            Button { play(first) } label: { label }.buttonStyle(.borderedProminent).disabled(offline)
+            Button { play(first) } label: { label }.buttonStyle(.brand).disabled(offline)
         }
         #if os(iOS)
             OriginalDownload(sources: sources, offline: offline)

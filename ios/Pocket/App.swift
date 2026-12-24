@@ -87,11 +87,15 @@ struct SignInPrompt: View {
     @EnvironmentObject var model: Model
     var body: some View {
         ContentUnavailableView {
-            Label("Private library", systemImage: "lock.fill")
+            Label {
+                Text("Private library")
+            } icon: {
+                Image("PocketMark").resizable().scaledToFit().frame(width: 84, height: 84)
+            }
         } description: {
             Text("Sign in to read your conversations. An upload key only sends recordings.")
         } actions: {
-            Button("Set up OpenPocketPro") { model.setup = true }.buttonStyle(.borderedProminent)
+            Button("Set up OpenPocketPro") { model.setup = true }.buttonStyle(.brand)
         }
     }
 }

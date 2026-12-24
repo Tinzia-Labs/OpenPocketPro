@@ -1,9 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="1024" height="1024">
-  <rect width="96" height="96" rx="21" fill="#101c32"/>
-  <path fill="#65e6c9" d="M22 21H74Q79 21 79 26V53C79 64 73 69 62 74L53 78Q48 80.4 43 78L34 74C23 69 17 64 17 53V26Q17 21 22 21Z"/>
-  <g stroke="#101c32" stroke-linecap="round" fill="none">
-    <path stroke-width="3.6" d="M24 31H72"/>
-    <path stroke-width="2.6" stroke-dasharray="4 5" d="M24 39V53C24 61 28 64 37 68L48 73L59 68C68 64 72 61 72 53V39"/>
-    <path stroke-width="4.6" d="M33.6 47.5V51M40.8 44V54.5M48 40.8V57.7M55.2 44V54.5M62.4 47.5V51"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="156 135 1086 1086" width="1024" height="1024">
+<defs>
+  <linearGradient id="r" gradientUnits="userSpaceOnUse" x1="270" y1="300" x2="1060" y2="960"><stop stop-color="#04ead6"/><stop offset=".5" stop-color="#04b3f2"/><stop offset="1" stop-color="#0565fb"/></linearGradient>
+  <linearGradient id="w" gradientUnits="userSpaceOnUse" x1="180" y1="640" x2="1220" y2="700"><stop stop-color="#04e6d4"/><stop offset=".5" stop-color="#0aa8ee"/><stop offset="1" stop-color="#0b62f2"/></linearGradient>
+  <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="0" y1="425" x2="0" y2="695"><stop stop-color="#a08df2"/><stop offset=".5" stop-color="#5a9cf2"/><stop offset="1" stop-color="#19c3dd"/></linearGradient>
+  <linearGradient id="s" gradientUnits="userSpaceOnUse" x1="1040" y1="655" x2="1062" y2="740"><stop stop-color="#0a2f8a" stop-opacity=".6"/><stop offset="1" stop-color="#0a2f8a" stop-opacity="0"/></linearGradient>
+</defs>
+<path fill="url(#r)" d="M310 592C330 380 490 215 707 215C880 215 1022 320 1084 465Q1087 475 1077 475H975C915 380 820 320 707 320C550 320 430 430 416 580Q360 578 310 592Z"/>
+<path fill="url(#r)" d="M1107 625C1112 880 940 1063 707 1063C612 1063 526 1030 457 975V855C526 922 612 955 707 955C880 955 1003 830 1000 655Z"/><path fill="url(#s)" d="M1107 625C1112 880 940 1063 707 1063C612 1063 526 1030 457 975V855C526 922 612 955 707 955C880 955 1003 830 1000 655Z"/>
+<rect fill="url(#r)" x="296" y="787" width="104" height="353" rx="52"/>
+<path fill="url(#w)" d="M176 787C205 680 290 610 395 610C530 610 590 720 712 720C850 720 930 560 1085 560C1150 560 1205 600 1221 655C1100 600 1010 660 940 720C870 780 790 843 665 843C480 843 430 730 305 730C250 730 208 752 176 787Z"/>
+<path stroke="url(#b)" stroke-width="50" stroke-linecap="round" d="M545 525V603M632 443V647M719 545V665M806 585V643M893 503V581"/>
 </svg>

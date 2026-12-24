@@ -12,7 +12,7 @@ struct Tokens: Decodable {
     struct Palette: Decodable {
         let bg, surface, lift, ink, muted, line, accent, tint, warn, warnbg, violet: String
     }
-    struct Brand: Decodable { let midnight, mint: String }
+    struct Brand: Decodable { let midnight, cyan, ocean, blue, ice: String }
     struct Radius: Decodable { let control, card, hero: Double }
     let version: Int
     let light, dark: Palette
@@ -33,16 +33,16 @@ struct Tokens: Decodable {
     static let fallback = Tokens(
         version: 0,
         light: Palette(bg: "#F2F2F7", surface: "#FFFFFF", lift: "#E5E5EA", ink: "#000000", muted: "#555555",
-            line: "#D1D1D6", accent: "#006C60", tint: "#DCF6EF", warn: "#944A13", warnbg: "#FFF2DF", violet: "#6453AD"),
+            line: "#D1D1D6", accent: "#0F5DB4", tint: "#DCF3F7", warn: "#944A13", warnbg: "#FFF2DF", violet: "#5B4FC7"),
         dark: Palette(bg: "#000000", surface: "#1C1C1E", lift: "#2C2C2E", ink: "#FFFFFF", muted: "#ADADB0",
-            line: "#38383A", accent: "#65E6C9", tint: "#133C40", warn: "#FFC586", warnbg: "#412E24", violet: "#BBB0FF"),
-        brand: Brand(midnight: "#101C32", mint: "#65E6C9"), space: [4, 8, 12, 16, 20, 24, 32, 40],
+            line: "#38383A", accent: "#14CFC4", tint: "#0F3A4E", warn: "#FFC586", warnbg: "#412E24", violet: "#A9A2FF"),
+        brand: Brand(midnight: "#111D32", cyan: "#14CFC4", ocean: "#0A9CC8", blue: "#1267C5", ice: "#F1F6F8"), space: [4, 8, 12, 16, 20, 24, 32, 40],
         radius: Radius(control: 12, card: 20, hero: 24), touch: 44,
         sections: ["Today", "Journal", "Tasks", "Memory", "Settings"])
 }
 
 extension Color {
-    /// sRGB hex such as "#006C60". Invalid input yields clear, never a crash.
+    /// sRGB hex such as "#1267C5". Invalid input yields clear, never a crash.
     init(hex: String) {
         let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
@@ -81,11 +81,13 @@ enum Pal {
     static let warnbg = Color(light: t.light.warnbg, dark: t.dark.warnbg)
     static let violet = Color(light: t.light.violet, dark: t.dark.violet)
     static let midnight = Color(hex: t.brand.midnight)
-    static let mint = Color(hex: t.brand.mint)
+    static let blue = Color(hex: t.brand.blue)
     /// Briefing card, matching the web hero.
     static let tide = LinearGradient(
-        colors: [Color(hex: t.brand.midnight), Color(hex: "#152B45"), Color(hex: "#174D59")],
-        startPoint: .leading, endPoint: .bottomTrailing)
+        colors: [Color(hex: "#05687A"), Color(hex: "#0A6AA2"), Color(hex: "#1257AD")],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// Main buttons. Starts darker than brand ocean so white labels keep 4.5:1.
+    static let action = LinearGradient(colors: [Color(hex: "#0B7DAB"), blue], startPoint: .leading, endPoint: .trailing)
     /// Speaker colors only help tell voices apart. The name is always shown.
     static let voices = [accent, violet, ink, muted]
     static let control = CGFloat(t.radius.control)
@@ -120,22 +122,55 @@ extension View {
     func row() -> some View { listRowBackground(Pal.surface).listRowSeparatorTint(Pal.line) }
 }
 
-/// Decorative only. A twisting ribbon of lines on the briefing card; never represents audio.
+/// Decorative only. The logo's wave along the bottom of the briefing card; never represents audio.
 struct Waves: Shape {
+    var phase = 0.0
     func path(in r: CGRect) -> Path {
         var p = Path()
-        for line in 0..<18 {
-            let t = Double(line) / 17
-            for step in 0...48 {
-                let x = Double(step) / 48
-                let y = sin(x * 2.3 * .pi + t * 0.9) * (0.3 + 0.7 * x) * (1 - 1.8 * t) * 0.46
-                let point = CGPoint(x: r.minX + r.width * x, y: r.midY + r.height * y)
-                if step == 0 { p.move(to: point) } else { p.addLine(to: point) }
-            }
+        p.move(to: CGPoint(x: r.minX, y: r.maxY))
+        for step in 0...48 {
+            let x = Double(step) / 48
+            p.addLine(to: CGPoint(x: r.minX + r.width * x, y: r.minY + r.height * (0.4 + 0.4 * sin(x * 1.7 * .pi + phase))))
         }
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        p.closeSubpath()
         return p
     }
 }
+/// Decorative background of the briefing card: brand gradient, two waves and the logo's bars.
+struct Tide: View {
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Pal.tide
+            HStack(spacing: 6) {
+                ForEach(Array([22, 44, 74, 56, 36, 24, 38, 52, 20].enumerated()), id: \.offset) { bar in
+                    Capsule().frame(width: 4, height: CGFloat(bar.element))
+                }
+            }.foregroundStyle(.white.opacity(0.14)).padding(.trailing, 22).padding(.bottom, 16)
+            Waves(phase: 3.6).fill(.white.opacity(0.07)).frame(height: 84)
+            Waves(phase: 2.2).fill(.white.opacity(0.07)).frame(height: 54)
+        }.accessibilityHidden(true)
+    }
+}
+/// Mark and name. Shown where a screen would otherwise only repeat its tab title.
+struct Lockup: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image("PocketMark").resizable().scaledToFit().frame(width: 30, height: 30)
+            (Text("OpenPocket").foregroundStyle(Pal.ink) + Text("Pro").foregroundStyle(Pal.accent))
+                .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+        }.accessibilityElement(children: .ignore).accessibilityLabel("OpenPocketPro").accessibilityAddTraits(.isHeader)
+    }
+}
+struct BrandButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: Pal.touch)
+            .foregroundStyle(.white).background(Pal.action, in: Capsule()).contentShape(Capsule())
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
+    }
+}
+extension ButtonStyle where Self == BrandButton { static var brand: BrandButton { BrandButton() } }
 /// Icon and text at their natural distance. Lists otherwise stretch every label into two columns.
 struct TightLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {

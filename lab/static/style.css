@@ -1,7 +1,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
 header,.row{display:flex;align-items:center;gap:10px}
-header{background:#101c32;color:white;font-weight:650;padding:14px max(16px,calc(50% - 350px))}
+header{background:#111d32;color:white;font-weight:650;padding:14px max(16px,calc(50% - 350px))}
 small{font-size:12px;font-weight:600}
 #lock{margin-left:auto;background:transparent;color:white}
 main{max-width:740px;margin:auto;padding:14px 18px 72px}
@@ -96,15 +96,15 @@ audio{display:block;margin:0}
 /* Optional recording studio */
 #studio h1{margin-bottom:4px}
 #studio-name{margin:0 0 16px}
-#studio .console{border-radius:20px;background:#103639;color:#fff;padding:16px}
-#studio .console canvas{display:block;width:100%;margin:12px 0;background:#092d30;border-radius:10px}
-#studio .console input{margin:0;accent-color:#a5f2c7;padding:0;background:none;border:none;touch-action:pan-y}
+#studio .console{border-radius:20px;background:#111d32;color:#fff;padding:16px}
+#studio .console canvas{display:block;width:100%;margin:12px 0;background:#0b1424;border-radius:10px}
+#studio .console input{margin:0;accent-color:#14cfc4;padding:0;background:none;border:none;touch-action:pan-y}
 #studio .console .row{gap:6px}
-#studio .console button,#studio .console select{color:#123a3a;padding:8px 12px}
-#studio .console p{font-size:14px;color:#c2ded9;margin:12px 0 0}
-#studio-mode{color:#b4f5c7}
+#studio .console button,#studio .console select{color:#111d32;padding:8px 12px}
+#studio .console p{font-size:14px;color:#bccbdf;margin:12px 0 0}
+#studio-mode{color:#14cfc4}
 #studio-time,.cue{font:600 13px ui-monospace,monospace}
-#studio-play{min-width:74px;background:#a5f2c7}
+#studio-play{min-width:74px;background:#14cfc4}
 #studio-state{font-weight:650;margin:16px 0 8px}
 #studio-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:20px}
 .stage{display:grid;gap:4px;background:var(--tint);border-radius:12px;padding:12px;font-size:14px}

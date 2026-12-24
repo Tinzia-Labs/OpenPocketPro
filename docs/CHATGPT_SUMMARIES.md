@@ -5,11 +5,12 @@ Settings → AI Providers controls manual analyses. The shared server stores one
 ## Connect once from the browser computer
 
 1. Install the updated server with its dependencies. Use HTTPS to your own instance. Keep the existing single worker, private data volume, and protected backups. The [open-source flow](https://developers.openai.com/siwc/token-sharing-open-source) applies to a user-run instance. Check [partner eligibility](https://openai.com/form/sign-in-with-chatgpt-interest/) before offering a remotely hosted service.
-2. On your Mac, from the checked-out project, create a virtual environment with Python 3.12 and install the helper dependencies.
+2. On your Mac, open Terminal and change to the project root first. For this checkout, run the first command below from any directory. Then create a Python 3.12 environment with the helper dependencies, including HTTPX support for SOCKS proxies.
 
    ```sh
-   python3 -m venv .venv-chatgpt
-   .venv-chatgpt/bin/python -m pip install 'PyJWT[crypto]==2.12.1' 'httpx==0.28.1'
+   cd ~/Documents/Projects/Pocket/OpenPocketPro
+   python3.12 -m venv .venv-chatgpt
+   .venv-chatgpt/bin/python -m pip install 'PyJWT[crypto]==2.12.1' 'httpx[socks]==0.28.1'
    ```
 
 3. In Settings → AI Providers, select **Continue with ChatGPT**. On your Mac run the command below with your own HTTPS origin. The helper asks privately for the single-use code displayed in Settings. A code expires in 15 minutes. Never paste codes or tokens into a chat.

@@ -79,7 +79,7 @@ struct Memory: View {
                 ForEach(categories, id: \.self) { Text($0.capitalized).tag($0) }
             }.pickerStyle(.menu)
         }.row()
-        Section("Saved memories") {
+        Section(heading: "Saved memories") {
             if accepted.isEmpty {
                 Text("Accepted memories appear here and become searchable.").foregroundStyle(Pal.muted)
             }
@@ -87,7 +87,7 @@ struct Memory: View {
         }.row()
     }
     @ViewBuilder var people: some View {
-        Section("Recognized") {
+        Section(heading: "Recognized") {
             if model.people.isEmpty {
                 Text(model.cached != nil ? "Reconnect to review people." : "Assign a speaker to see people here.").foregroundStyle(Pal.muted)
             }
@@ -146,7 +146,7 @@ struct PersonDetail: View {
                     NavigationLink("Conversation history") { Journal(participant: person.name, title: person.name) }
                     NavigationLink("Find mentions") { Find(participant: person.id) }
                 }.row()
-                Section("Voice samples") {
+                Section(heading: "Voice samples") {
                     let samples = (person.samples ?? []).filter { $0.start != nil && $0.end != nil }
                     if samples.isEmpty { Text("No isolated samples yet.").foregroundStyle(Pal.muted) }
                     ForEach(samples) { sample in
@@ -158,9 +158,9 @@ struct PersonDetail: View {
                     }
                 }.row()
                 if !linked.isEmpty {
-                    Section("Saved memories") { ForEach(linked) { TaskRow(item: $0) } }.row()
+                    Section(heading: "Saved memories") { ForEach(linked) { TaskRow(item: $0) } }.row()
                 }
-                Section("Manage") {
+                Section(heading: "Manage") {
                     Button("Rename") { text = person.name; rename = true }
                     Button("Set relationship") { text = model.organizer?.relationships[id] ?? ""; relation = true }
                     Menu("Merge into…") {

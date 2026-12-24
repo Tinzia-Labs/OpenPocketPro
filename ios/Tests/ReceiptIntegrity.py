@@ -1,5 +1,6 @@
 """Disposable reproduction for handling a damaged pre-existing file during upload retries."""
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -28,11 +29,17 @@ def main():
                 keyfile = Path(root) / expected
                 first = client.post("/api/recordings", headers=headers, content=audio)
                 assert first.is_success and first.json()["id"] == expected and keyfile.read_bytes() == audio
-                if mode == "truncated":
-                    keyfile.write_bytes(audio[:-5])
-                elif mode == "same-size":
-                    keyfile.write_bytes(audio[:-1] + b"1")
-                second = client.post("/api/recordings", headers=headers, content=audio)
+                damage = {"truncated": audio[:-5], "same-size": audio[:-1] + b"1"}.get(mode)
+                if damage:
+                    keyfile.write_bytes(damage)
+                with ThreadPoolExecutor(4) as pool:  # identical uploads arriving together
+                    retries = list(pool.map(lambda _: client.post("/api/recordings", headers=headers, content=audio), range(4)))
+                second = retries[0]
+                if any((r.status_code, r.text) != (second.status_code, second.text) for r in retries):
+                    failures.append(mode + " concurrent retries disagree")
+                kept = [f.read_bytes() for f in Path(root).glob(expected + ".damaged-*")]
+                if second.is_success and kept != ([damage] if damage else []):
+                    failures.append(mode + " must keep exactly one copy of the damaged file")
                 receipt = second.is_success and second.json()["id"] == expected
                 with app.database() as db:
                     rows = db.execute("SELECT count(*) FROM recordings WHERE id=?", (expected,)).fetchone()[0]

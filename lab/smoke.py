@@ -306,6 +306,11 @@ def check():
         entry["state"]="dismissed"
         assert c.post("/api/entries",json=entry,headers=with_headers).is_success
         assert commitments()[0]["state"]=="dismissed"
+        stale = {**entry,"state":"completed"}  # still carries the revision from before the dismissal
+        assert c.post("/api/entries",json=stale,headers=with_headers).status_code==409
+        assert commitments()[0]["state"]=="dismissed"
+        assert c.post("/api/entries",json={**commitments()[0],"priority":"high"},headers=with_headers).is_success
+        assert c.post("/api/entries",json={**entry,"id":"unknown"},headers=with_headers).status_code==404
         assert c.post(url + "/retry?mode=unknown", headers={"X-Pocket":"1"}).status_code == 400
         assert c.post(url + "/retry").status_code == 403
         assert c.post(url + "/retry?full=true&mode=meeting", headers={"X-Pocket":"1"}).is_success

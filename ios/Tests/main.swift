@@ -415,6 +415,12 @@ func checkEdits() throws {
         var concurrent = item
         concurrent.priority = "high"
         precondition(pending.status(concurrent) == .conflicting)
+        // The server compares this exactly, so the revision must survive JSON in both directions.
+        for revision in [1766560000.1234567, 1766560000.123457, 1766560000] {
+            let sent = try JSONSerialization.data(withJSONObject: item.body.merging(["updated": revision]) { $1 })
+            let back = try JSONSerialization.jsonObject(with: sent) as? [String: Any]
+            precondition(back?["updated"] as? Double == revision && back?["id"] as? String == "e1")
+        }
         let retained = try reopen().reconcile([concurrent])
         precondition(retained == [pending])
         try Data(bytes.dropLast()).write(to: file)

@@ -93,9 +93,9 @@ struct SignInPrompt: View {
                 Image("PocketMark").resizable().scaledToFit().frame(width: 84, height: 84)
             }
         } description: {
-            Text("Sign in to read your conversations. An upload key only sends recordings.")
+            Text("Sign in to read your conversations. An upload key only sends recordings.").foregroundStyle(Pal.muted)
         } actions: {
             Button("Set up OpenPocketPro") { model.setup = true }.buttonStyle(.brand)
-        }
+        }.background(Pal.bg.ignoresSafeArea())
     }
 }

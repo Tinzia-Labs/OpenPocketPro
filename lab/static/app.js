@@ -9,7 +9,7 @@ function view(page) {
   if (page !== 'library') for (const player of document.querySelectorAll('#list audio')) player.pause()
   if (page!=='studio' && closeStudio) { closeStudio(); closeStudio=null }
   for (const name of ['setup','login','library','detail','settings','people','jobs','studio','today','tasks','memory','preferences','devices-page']) $(name).hidden = name !== page
-  if (page !== 'settings') { $('new-key').hidden = true; $('new-key').textContent = '' }
+  if (page !== 'settings') for (const id of ['new-key','new-assistant-key']) { $(id).hidden = true; $(id).textContent = '' }
   $('tabs').hidden = $('lock').hidden = ['setup','login'].includes(page)
   workspaceView(page)
   if (page !== 'detail') playlist = []
@@ -425,6 +425,11 @@ async function openSettings(seq=++generation) {
   const data = await api('/api/account')
   if (seq!==generation) return
   $('account-name').textContent = 'Signed in as ' + data.username
+  const helper = data.assistant
+  $('assistant-status').textContent = !helper ? 'Off. No assistant can read your library.' :
+    `On · ${helper.prefix}… · ` + (helper.used ? `Last used ${new Date(helper.used*1000).toLocaleString()} · Lookups: ${helper.lookups}` : 'Not used yet')
+  $('assistant-create').textContent = helper ? 'Replace assistant key' : 'Create assistant key'
+  $('assistant-revoke').hidden = !helper
   $('upload-keys').replaceChildren()
   $('gateway-status').replaceChildren()
   const reports = new Map((data.gateway_reports || []).map(report => [report.upload_key_id, report]))
@@ -477,6 +482,24 @@ $('password-form').onsubmit = async e => {
       new_password:$('new-password').value})
     $('current-password').value = $('new-password').value = ''
     $('message').textContent = 'Password updated. Other sessions were signed out.'
+  } catch(e) { error(e) }
+}
+$('assistant-create').onclick = async () => {
+  if (!$('assistant-revoke').hidden && !confirm('Replace the assistant key? The current one stops working right away.')) return
+  try {
+    const result = await api('/api/account/assistant-key', '')
+    $('new-assistant-key').hidden = false
+    $('new-assistant-key').textContent = `Address: ${location.origin}/mcp\nKey (copy now; it will not be shown again): ${result.key}`
+    await openSettings()
+  } catch(e) { error(e) }
+}
+$('assistant-revoke').onclick = async () => {
+  if (!confirm('Turn off assistant access? The assistant stops reading your library right away.')) return
+  try {
+    await api('/api/account/assistant-key/revoke', '')
+    $('new-assistant-key').hidden = true
+    $('new-assistant-key').textContent = ''
+    await openSettings()
   } catch(e) { error(e) }
 }
 $('key-form').onsubmit = async e => {

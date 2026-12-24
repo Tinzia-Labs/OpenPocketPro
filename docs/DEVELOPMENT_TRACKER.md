@@ -2,13 +2,11 @@
 
 Tuna CT2593 is the beta. Pike remains out of scope. The MacBook session owns SwiftUI, phone tests and local evaluation. The server session owns APIs, processing, schema, deployment and web/PWA. The server is authoritative. This tracker is the shared handoff. Server acknowledgement is pending.
 
-## Release blocker · stored original integrity
+## Resolved December 24 · stored original integrity
 
-The isolated [receipt drill](../ios/Tests/ReceiptIntegrity.py) exposed an integrity failure in the application code corresponding to 25867db. A normal repeat upload produced one row, an intact file and the same receipt. For **both truncation and equal-length byte damage**, posting the correct bytes again returned HTTP 200 and the expected digest, yet the stored file was still corrupt. This is a disposable reproduction. There is no observation of damaged originals on Tuna.
+The [receipt drill](../ios/Tests/ReceiptIntegrity.py) had shown that a repeat upload was acknowledged while the stored file was truncated or altered. The upload handler now checks the stored bytes against their SHA-256 before acknowledging. A damaged file is kept beside the original as `<id>.damaged-<random>`, and the verified upload replaces it. The drill passes, including identical uploads that arrive together. All live originals on Tuna matched their identifiers, so no recording had been affected.
 
-The upload handler hashes the incoming request and trusts an existing path with that name. Earlier iPhone versions removed a staged copy on a matching receipt. From 8d09720 the iPhone retains it until an independent authenticated read verifies the stored audio. This adds one full Wi-Fi download for each new receipt and does not recheck old receipts. Preserve Pocket originals, recovery copies and snapshots. Native playback and sharing now reject damaged content on read. They cannot fix an incorrect server acknowledgement.
-
-**Server owner** should verify the stored length and SHA-256 before acknowledging a duplicate. On mismatch preserve both copies, return an explicit recoverable failure without confirming receipt, and coordinate safe recovery. Ensure concurrent identical uploads remain idempotent. Run `PYTHONPATH=. python3 ios/Tests/ReceiptIntegrity.py` on disposable data after the fix. Independently compare stored originals with their identifiers and backups before production. No change to the server API or live data has been made by the native owner.
+From 8d09720 the iPhone also retains its copy until an independent authenticated read verifies the stored audio. Preserve Pocket originals, recovery copies and snapshots. Run `PYTHONPATH=. python3 ios/Tests/ReceiptIntegrity.py` on disposable data after any change to uploads.
 
 ## Baseline and release evidence
 
@@ -75,7 +73,8 @@ At 22:01 Eastern the library contained 22 recording histories, up from 21 immedi
 | Lab smoke and provider smoke | Passed locally with simulated inference and test credentials. Covers logout, API denial, provider consent, replay prevention, limits, disconnect and local routing. No live egress audit |
 | Two-session synthetic client check | Passed task and memory updates in both directions, independent session expiry, logout and authenticated byte ranges |
 | Owner readback contract | In an isolated restored library, matched the recording row and complete original. Rejected absent row, absent file, truncation, equal-length damage and expired session. Rechecked restoration of the test file and independent owner session |
-| Duplicate receipt drill | **Failed** on two damaged-file cases. Healthy retries passed. This standalone gate runs separately from the Python regression suite |
+| Duplicate receipt drill | Passed December 24 for healthy, truncated, altered and simultaneous retries. This standalone gate runs separately from the Python regression suite |
+| Assistant endpoint | Passed December 24: access, both MCP generations, four lookups, privacy, deletion and revocation. Nine deliberate breaks were all caught. A Claude Code client connected and listed the tools. A question from Claude Duet is not yet tested |
 | Isolated synthetic restore | Passed SQLite integrity and equality of 11 tables including users, preferences, upload keys, people, speaker assignments, entries, evidence and transcripts. Two original hashes and byte lengths passed. FTS5 rebuilt with equivalent contents and working query |
 | Interruption and repeated extraction | Startup requeued interrupted transcription and summary. Mock summary finished with expected transcript and content. Repeated extraction with unchanged cited claims preserved manual edits, dismissals and links without duplicates. Changed wording and new speaker runs remain unproven |
 
@@ -101,7 +100,7 @@ The recorded synthetic comparison found six of six target facts and both intende
 
 ## Handoff and decisions
 
-1. Server owner to coordinate conditional entry updates and a supported revision token before automatic replay. The current read-before-write check can race with another client between requests. Add idempotent creation before queuing new items.
+1. Conditional entry updates are live since December 24. Web and iPhone send the `updated` value they read, and the server refuses a stale write with 409. Add idempotent creation before queuing new items or replaying edits automatically.
 2. Server owner to confirm the deployed marker, review sanitized failure evidence, add failed-only retry preconditions and web bulk controls, and test changed wording, corrections across diarization reruns and contradiction handling. Do not replace accepted records or erase history.
 3. MacBook owner to install f19048e when idle, execute the physical matrix, and verify offline edits against a disposable web library. Preserve pending uploads and pairing.
 4. Owner authorization remains required for external real-data inference or any Pike deployment. Neither is required for local testing.

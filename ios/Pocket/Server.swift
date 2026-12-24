@@ -389,7 +389,7 @@ struct Server {
         case 200..<300: return h
         case 401: throw Problem("Credential rejected. Sign in or replace your upload key.")
         case 404: throw Problem("Unavailable. Refresh the timeline or check the server version.")
-        case 409: throw Problem("Work in progress. Refresh and retry.")
+        case 409: throw Problem("This changed or is busy. Refresh and try again.")
         default: throw Problem("Server returned HTTP \(h.statusCode).")
         }
     }

@@ -106,7 +106,7 @@ aside>.tile,#preferences>.tile,#memory>.tile{margin-bottom:8px}
 #words{padding-top:12px}
 #actions label,.speaker-turn,.speaker-activity,.speaker-row,.person-sample,.key-row,.transcript-segment,.studio-line{border-color:var(--line);color:var(--ink)}
 #words .speaker-jump,.file-link,.transcript-segment .segment-time,.evidence-link,.summary-type,#studio .cue,#studio .translate,.studio-line strong,.speaker-turn .segment-time,.speaker-labels{color:var(--accent)}
-#words .uncertain,#new-key,.speaker-turn small{background:var(--warnbg);color:var(--warn)}
+#words .uncertain,#new-key,#new-assistant-key,.speaker-turn small{background:var(--warnbg);color:var(--warn)}
 #words small,.translation{color:var(--muted)}
 #studio .console{background:#111d32}
 #studio .console :is(button,select){background:#ecf9fa}

@@ -67,7 +67,7 @@ plutil -lint ios/Info.plist ios/OpenPocketPro.xcodeproj/project.pbxproj
 xcodebuild -project ios/OpenPocketPro.xcodeproj -scheme OpenPocketPro -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Run the separate release gate with `PYTHONPATH=. python3 ios/Tests/ReceiptIntegrity.py`. This starts only an in-process service with an isolated temporary database, injects damage in synthetic copies and checks the response to a duplicate upload. The [tracker](../docs/DEVELOPMENT_TRACKER.md) lists the outstanding server failure. Keep originals on Pocket even after receiving a matching upload receipt.
+Run the separate release gate with `PYTHONPATH=. python3 ios/Tests/ReceiptIntegrity.py`. This starts only an in-process service with an isolated temporary database, injects damage in synthetic copies and checks the response to a duplicate upload. The [tracker](../docs/DEVELOPMENT_TRACKER.md) records the server fix of December 24. Keep originals on Pocket even after receiving a matching upload receipt.
 
 ## Physical acceptance log
 

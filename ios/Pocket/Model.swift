@@ -12,7 +12,7 @@ enum Outcome: String {
     var color: Color {
         switch self {
         case .passed: return .green
-        case .warning: return .orange
+        case .warning: return Pal.warn
         case .failed: return .red
         case .untested: return .secondary
         }
@@ -770,7 +770,9 @@ extension Model {
                 return reviewed == nil
             case .applied: edits = try queue.reconcile(latest.items)
             case .unchanged:
-                let result = try await target.get(Saved.self, "/api/entries", post: item.body)
+                // The server refuses the write if the entry changed after this comparison.
+                let body = item.body.merging(["updated": base.updated]) { $1 }
+                let result = try await target.get(Saved.self, "/api/entries", post: body)
                 guard ticket == libraryID, result.id == item.id else { return false }
             }
             await refresh()

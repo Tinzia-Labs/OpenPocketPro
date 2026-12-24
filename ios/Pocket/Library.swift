@@ -608,7 +608,7 @@ struct VoiceList: View {
             if loading { ProgressView().row() }
             if voices.isEmpty && !loading && notice == nil { Text("No speakers to review.").foregroundStyle(Pal.muted).row() }
             ForEach(voices) { v in
-                Section(v.name) {
+                Section(heading: v.name) {
                     Text(v.label + " · " + (v.person?.name ?? "Unidentified")).font(.headline)
                     if let start = v.start, let end = v.end {
                         Button("Play sample · " + clock(start), systemImage: "play.circle") {

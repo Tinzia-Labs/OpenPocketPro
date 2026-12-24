@@ -22,7 +22,7 @@ struct ProcessingStudio: View {
             if let receipt { Text(receipt).font(.callout) }
             if let board = snapshot {
                 let retries = board.retries
-                Section("Recordings") {
+                Section(heading: "Recordings") {
                     LabeledContent("In progress", value: String(board.recordings.filter(\.busy).count))
                     LabeledContent("Failed", value: String(board.recordings.filter { $0.status == "failed" }.count))
                     if !retries.isEmpty {
@@ -55,7 +55,7 @@ struct ProcessingStudio: View {
                     }.row()
                 }
                 if !board.conversations.isEmpty {
-                    Section("Conversation summaries") {
+                    Section(heading: "Conversation summaries") {
                         ForEach(board.conversations) { job in
                             VStack(alignment: .leading, spacing: 8) {
                                 details(job)
@@ -199,7 +199,7 @@ private struct StudioOutput: View {
                     }
                 }.row()
                 if let result = state.summary, !state.needsReview {
-                    Section("Summary") {
+                    Section(heading: "Summary") {
                         if let summary = result.summary { Text(summary).textSelection(.enabled) }
                         ForEach(result.sections) { section in
                             Text(section.title).font(.headline)
@@ -214,7 +214,7 @@ private struct StudioOutput: View {
                         }
                     }.row()
                 }
-                Section("Transcript") {
+                Section(heading: "Transcript") {
                     if state.segments.isEmpty {
                         if let raw = state.transcript, !raw.isEmpty { Text(raw).textSelection(.enabled) }
                         else { Text("No transcript available.") }

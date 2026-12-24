@@ -15,6 +15,7 @@ and keys out of logs and analytics. Responses are private and must not be cached
   across launches only if the user opted in. Sign out with the API before discarding it.
 * Upload keys are separate bearer credentials. They authorize only the two gateway operations
   below. They cannot search, list, read, export or administer the library.
+* The optional assistant key is another separate bearer credential. It authorizes only `/mcp`.
 * Successful requests return HTTP 200 unless noted. Errors use `{detail: string | validation[]}`.
   Handle 400 invalid value, 401 missing session or incorrect credentials, 403 missing header,
   404 missing or superseded object, 409 busy/stale, 413 too large, 415 unsupported media,
@@ -52,6 +53,9 @@ in `X-Filename`. Use `Authorization: Bearer <upload key>` or an owner session.
 The limit is 256 MiB. Supported formats are MP3, WAV, M4A, MP4 and WebM.
 The returned `{id}` is the lowercase SHA-256 digest of the original bytes. Verify it
 before marking a transfer complete. Identical files return the original ID and metadata.
+A repeat upload is acknowledged only when the stored file still matches that digest. If
+it does not, the damaged file is kept beside it as `<id>.damaged-<random>` and the
+uploaded bytes take its place.
 
 **POST /api/gateway/status** requires the bearer key. A minimal body is
 `{"status":"running"}`. Use running, idle or error. Other fields are optional.
@@ -74,6 +78,42 @@ is auto (Wi-Fi preferred with Bluetooth fallback) or bluetooth. Returns
 `{preference}`. This stores a desired preference. Only show it as applied
 when the device reports a matching value. GET /api/processing supplies each
 gateway's state by active key ID. Unknown data should remain unknown.
+
+## Assistant access (MCP)
+
+`POST /mcp` lets one assistant, such as Claude Duet, read the library. It is off until the owner
+creates a key under Account. The key is a separate bearer credential. It opens only this path,
+and no other credential opens it.
+
+| Operation | Inputs | Success |
+| --- | --- | --- |
+| POST `/api/account/assistant-key` | Owner session, empty body | `{key}`, shown once. Replaces any earlier key |
+| POST `/api/account/assistant-key/revoke` | Owner session, empty body | OK. Access ends at once |
+| POST `/mcp` | Assistant key, one JSON-RPC message up to 64 KiB | MCP result. GET and DELETE return 405 |
+
+`GET /api/account` includes `assistant`: null when off, otherwise `{prefix,created,used?,lookups}`.
+
+The tools are `find_conversations`, `get_conversation`, `list_tasks` and `list_people`. All are
+read-only. They return finished summaries and their decisions, commitments, actions, facts,
+deadlines and questions, plus tasks, names and relationships. They never return transcripts,
+audio, voice samples, file names, memories, dismissed tasks or removed recordings. A conversation
+without a finished summary is omitted because its temporary title is transcript text.
+
+The endpoint is stateless. It supports MCP 2026-07-28 and the `initialize` handshake of
+2025-11-25, 2025-06-18 and 2025-03-26. Requests with a browser Origin other than Claude's are refused.
+The proxy accepts `/mcp` only from [Anthropic's published outbound addresses](https://platform.claude.com/docs/en/api/ip-addresses).
+Other Anthropic customers share those addresses, so the key remains the real control.
+
+To connect Claude:
+
+1. In OpenPocketPro on the web, open Settings, Account, Assistant access and create a key.
+2. In Claude, open the connector settings and add a custom connector with the address
+   `https://pocket.tinzia.com/mcp`.
+3. Choose API key as the sign-in method, send it as `Authorization: Bearer`, and paste the key.
+4. Keep approval on for connectors that can send, buy or change something. Recorded speech can
+   contain text that looks like an instruction.
+
+Everything the assistant reads leaves the private network and goes to its provider.
 
 ## Today, Journal and conversations
 
@@ -128,6 +168,9 @@ local summaries and manual input. Each generated entry retains evidence.
 **POST /api/entries** creates a manual entry or updates an existing one when
 `id` is included. Send the entire editable object, including unchanged values.
 Returns `{id}`. Evidence and update times are server-managed.
+When updating, send back the `updated` value you read. If the entry has changed since,
+the server saves nothing and returns 409. Without `updated` the last write wins, which
+keeps earlier clients working.
 
 ```json
 {

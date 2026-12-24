@@ -110,6 +110,12 @@ def sync(db):
         db.execute("DELETE FROM search_documents WHERE rowid=?",(rowid,))
 
 
+def match(q):
+    tokens = re.findall(r'"([^"]+)"|([^\s"]+)',q)
+    return " AND ".join('"'+(phrase or term)+'"'+('' if phrase else '*')
+                        for phrase,term in tokens if re.search(r'\w',phrase or term))
+
+
 class Query(BaseModel):
     q: str = Field(max_length=300)
     after: date | None = None
@@ -121,10 +127,8 @@ class Query(BaseModel):
 def register(app,database,owner):
     @app.post("/api/search",dependencies=[Depends(owner)])
     def search(query: Query):
-        tokens = re.findall(r'"([^"]+)"|([^\s"]+)',query.q)
-        pieces = ['"'+(phrase or term)+'"'+('' if phrase else '*')
-                  for phrase,term in tokens if re.search(r'\w',phrase or term)]
-        if not pieces:
+        expression = match(query.q)
+        if not expression:
             return {"results":[],"more":False}
         if query.after and query.before and query.before<query.after:
             raise HTTPException(400,"End date precedes start date.")
@@ -138,6 +142,6 @@ def register(app,database,owner):
                 WHERE library_fts MATCH ? AND day BETWEEN ? AND ?
                 AND (?='' OR EXISTS (SELECT 1 FROM json_each(d.participants) WHERE value=?))
                 ORDER BY rank,day DESC,d.rowid LIMIT 41 OFFSET ?""",
-                (" AND ".join(pieces),str(query.after or date.min),str(query.before or date.max),
+                (expression,str(query.after or date.min),str(query.before or date.max),
                  query.participant,query.participant,query.offset)).fetchall()
             return {"results":[dict(r) for r in rows[:40]],"more":len(rows)>40}

@@ -154,8 +154,51 @@ Deleted recordings then reappear until the release is installed again. Do not
 restore the data archive unless the library is damaged. It would drop later
 recordings and return the ChatGPT session to an older rotating token.
 
-This release does not fix the damaged-original acknowledgement found by
-`ios/Tests/ReceiptIntegrity.py`. Keep originals on Pocket.
+This release did not fix the damaged-original acknowledgement found by
+`ios/Tests/ReceiptIntegrity.py`. The next section does.
+
+## December 24 release: verified uploads and conflict-safe edits
+
+A repeat upload is acknowledged only when the stored original still matches its
+SHA-256. A damaged file is kept as `<id>.damaged-<random>` and replaced by the
+verified upload. Task and memory edits carry the `updated` value the client read,
+and a stale edit returns 409 instead of overwriting. There is no schema change.
+Downtime was 1.3 seconds.
+
+All live originals matched their identifiers before the release. On a private
+copy of the library, both kinds of damage were repaired, a second edit from the
+same view was refused, and every entry stayed editable. The backup is
+`/var/backups/openpocketpro-20261224T180252Z`. Roll back by restoring `/opt/lab`.
+
+## December 24 release: assistant endpoint
+
+Adds `/mcp`, described in [API.md](API.md#assistant-access-mcp), and one empty table,
+`assistant_key`. Access stays off until the owner creates a key. Both Traefik route files gained
+an `openpocketAssistant` router that admits only Anthropic's two published ranges. The other
+routes, upload timeout, PROXY protocol and TLS defaults are unchanged.
+
+Before the switch, `python -m lab.assistant_smoke` passed on Tuna, and every conversation and
+task was read from a private copy in at most 30 ms per lookup. Downtime was 1.2 seconds.
+Outside callers received 403 on HTTP/2 and HTTP/1.1, including encoded and rewritten paths and a
+forged forwarding header. Addresses in both permitted ranges reached the key check and received 401.
+
+The backup is `/var/backups/openpocketpro-20261224T185601Z`. Earlier routes are in
+`/etc/traefik/backup-pre-assistant` on CT2520. To stop access quickly, revoke the key in Account.
+
+## Replacement machine rehearsal
+
+On 2026-12-24 the nightly Proxmox Backup Server copy of CT2593 was restored to a
+new container without a network interface, so it could not reach the live service,
+the inference servers or the ChatGPT session. The restore took 459 seconds. The app
+was healthy 5 seconds after power-on with its environment files and certificates.
+SQLite integrity, every original hash, every main page, search and audio ranges
+passed. The container was then destroyed.
+
+These backups are encrypted. Keep a copy of the encryption key away from the host,
+because the backups cannot be opened without it. This rehearsal ran on the same host, so it
+does not cover rebuilding Proxmox itself. To repeat it, use `pct restore` with an
+unused ID, delete `net0` before the first start, and never give the copy a network
+while the original is running.
 
 ## Authenticated TLS from CT2520 to CT2593
 

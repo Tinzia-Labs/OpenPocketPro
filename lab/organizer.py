@@ -96,6 +96,7 @@ class Entry(BaseModel):
     owner: str | None = Field(None,max_length=100)
     category: Literal["personal","work","interests","dates","people"] = "personal"
     person: str | None = None
+    updated: float | None = None
 
 
 class Journal(BaseModel):
@@ -146,7 +147,10 @@ def register(app, database, owner, groups):
                       item.owner,item.category,item.person,time.time(),eid,item.kind)
             if item.id:
                 if not db.execute("""UPDATE entries SET text=?,state=?,priority=?,due=?,owner=?,category=?,
-                    person=?,updated=? WHERE id=? AND kind=?""",values).rowcount:
+                    person=?,updated=? WHERE id=? AND kind=? AND updated=coalesce(?,updated)""",
+                    (*values,item.updated)).rowcount:
+                    if db.execute("SELECT 1 FROM entries WHERE id=? AND kind=?",(item.id,item.kind)).fetchone():
+                        raise HTTPException(409,"This changed somewhere else. Refresh to see the latest version, then edit again.")
                     raise HTTPException(404)
             else:
                 db.execute("""INSERT INTO entries(text,state,priority,due,owner,category,person,updated,id,kind)

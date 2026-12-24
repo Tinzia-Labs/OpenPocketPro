@@ -298,7 +298,7 @@ function editEntry(item,kind,people) {
     const body=Object.fromEntries(new FormData(form))
     save.disabled=true
     try {
-      await changeEntry({...body,id:item?.id,kind,due:body.due||null,person:body.person||null},body.state)
+      await changeEntry({...body,id:item?.id,updated:item?.updated,kind,due:body.due||null,person:body.person||null},body.state)
     } catch(e){problem.textContent=e.message}
     finally{save.disabled=false}
   }
@@ -368,7 +368,7 @@ async function settingsPage(seq,hash) {
       ['sync','Sync preferences','sync','Wi-Fi or Bluetooth transfers'],['health','Health & troubleshooting','pulse','Check the server, worker and failures']],
     'AI & processing':[['providers','AI Providers','star','Manual analysis with your own accounts'],['models','Local AI models','chip','Transcription and summary models'],
       ['jobs','Processing queue & history','clock','Jobs, retries and reprocessing'],['studio','Processing Studio','wave','Watch or replay a processing run']],
-    'Account & app':[['appearance','Appearance','contrast','System, light or dark'],['account','Account & security','people','Password and upload keys'],
+    'Account & app':[['appearance','Appearance','contrast','System, light or dark'],['account','Account & security','people','Password, upload keys and assistant access'],
       ['privacy','Privacy & retention','lock','What is stored and where']]}
   const sections=Object.values(groups).flat()
   if(hash==='settings'){

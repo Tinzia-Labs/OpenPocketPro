@@ -3,6 +3,17 @@
   entryPoints = ["pocket"]
   service = "openpocketpro"
   middlewares = ["crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
+# Assistant endpoint: only Anthropic's published outbound addresses, and the app still requires its key.
+# https://platform.claude.com/docs/en/api/ip-addresses
+[http.middlewares.pocket-assistant-only.ipAllowList]
+  sourceRange = ["160.79.104.0/21","153.61.208.0/20"]
+[http.routers.openpocketAssistant]
+  rule = "Host(`pocket.tinzia.com`) && PathPrefix(`/mcp`)"
+  priority = 1000
+  entryPoints = ["pocket"]
+  service = "openpocketpro"
+  middlewares = ["pocket-assistant-only","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
+
 [http.middlewares.pocket-https.headers.customRequestHeaders]
   X-Forwarded-Proto = "https"
   X-Forwarded-Port = "443"

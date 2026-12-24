@@ -41,13 +41,13 @@ struct Dashboard: View {
                     Text("Device readings are last known and may be stale.")
                 }
             }.row()
-            Section("Storage") {
+            Section(heading: "Storage") {
                 if let used = radio.usedMB, let total = radio.totalMB, total > 0 {
                     ProgressView(value: Double(used), total: Double(total))
                     Text(megabytes(Double(used), Double(total)))
                 } else { Text(radio.storage ?? "Storage unreported") }
             }.row()
-            Section("Synchronization") {
+            Section(heading: "Synchronization") {
                 if let name = radio.joinName {
                     Text("Join Pocket’s hidden network").font(.headline)
                     Text(name).font(.body.monospaced()).textSelection(.enabled)
@@ -93,7 +93,7 @@ struct Dashboard: View {
                         .frame(maxWidth: .infinity, minHeight: Pal.touch)
                 }.buttonStyle(.brand).disabled(model.busy)
             }.row()
-            Section("Device") {
+            Section(heading: "Device") {
                 LabeledContent("Firmware", value: radio.firmware ?? "Unreported")
                 LabeledContent("Wi-Fi firmware", value: radio.wifiFirmware ?? "Unreported")
                 LabeledContent("Bluetooth signal", value: radio.rssi.map { "\($0) dBm" } ?? "Unreported")
@@ -115,13 +115,13 @@ struct Dashboard: View {
                     Text(model.isSignedIn ? "No report from this iPhone yet. Run Sync Now." : "Sign in to see the library's view.")
                         .foregroundStyle(Pal.muted)
                 }
-            } header: { Text("Library report") } footer: {
+            } header: { Heading("Library report") } footer: {
                 Text("Requested is set in the web app. Applied is reported by this iPhone on its next heartbeat.")
             }.row()
             Section {
                 LabeledContent("Recording stop received", value: radio.lastStop?.formatted(date: .abbreviated, time: .standard) ?? "Not observed")
                 LabeledContent("File list received", value: radio.lastList?.formatted(date: .abbreviated, time: .standard) ?? "Not observed")
-            } header: { Text("Bluetooth activity") } footer: {
+            } header: { Heading("Bluetooth activity") } footer: {
                 Text("This app session only. Pocket can be checked without receiving a stop notification. Check To upload and To verify separately.")
             }.row()
             NavigationLink("Health & diagnostics") { Health() }.row()
@@ -137,6 +137,16 @@ struct Dashboard: View {
         }
     }
 }
+struct CheckRow: View {
+    let check: Check
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            LabeledContent(check.id) { Text(check.result.rawValue).foregroundStyle(check.result.color).bold() }
+            if check.result != .passed { Text(check.tip).font(.caption).foregroundStyle(Pal.muted) }
+        }
+    }
+}
+
 struct Health: View {
     @EnvironmentObject var model: Model
     @EnvironmentObject var radio: Radio
@@ -153,13 +163,8 @@ struct Health: View {
                     running = false
                 }
             }.disabled(running || model.busy).frame(minHeight: Pal.touch).row()
-            ForEach(checks) { check in
-                VStack(alignment: .leading, spacing: 5) {
-                    LabeledContent(check.id) { Text(check.result.rawValue).foregroundStyle(check.result.color).bold() }
-                    if check.result != .passed { Text(check.tip).font(.caption).foregroundStyle(Pal.muted) }
-                }.row()
-            }
-            Section("Redacted report") {
+            ForEach(checks) { CheckRow(check: $0) }.row()
+            Section(heading: "Redacted report") {
                 Text(report).font(.caption.monospaced()).textSelection(.enabled)
                 #if os(iOS)
                     Button("Copy report") { UIPasteboard.general.string = report }
@@ -177,7 +182,7 @@ struct Preferences: View {
             }
             Toggle("Use cellular for uploads", isOn: $model.cellular)
             Toggle("Background sync", isOn: $model.background)
-        } header: { Text("Transfer") } footer: {
+        } header: { Heading("Transfer") } footer: {
             Text(
                 "With Automatic, Sync Now may ask you to join Pocket’s hidden Wi-Fi network. If you skip it, the app retries over Bluetooth. Background checks use Bluetooth, and their timing depends on iOS. Choose Bluetooth only to stay on your normal network. Changes apply to new transfers."
             )
@@ -217,15 +222,15 @@ struct SettingsScreen: View {
                         note = "Key removed from this phone. Revoke it on the server if needed."
                     } catch { note = model.explain(error) }
                 }.disabled(model.busy || !queue.ledger.pending.isEmpty)
-            } header: { Text("Library") } footer: {
+            } header: { Heading("Library") } footer: {
                 Text("Staying signed in applies at your next sign-in. Without it, the session ends when the app is relaunched.")
             }.row()
             Section {
                 Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.choose($0) })) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented)
-            } header: { Text("Appearance") } footer: { Text("Saved with your library so the web app matches.") }.row()
-            Section("Pocket") {
+            } header: { Heading("Appearance") } footer: { Text("Saved with your library so the web app matches.") }.row()
+            Section(heading: "Pocket") {
                 NavigationLink {
                     Dashboard()
                 } label: {
@@ -253,7 +258,7 @@ struct SettingsScreen: View {
                     } catch { note = "Unable to clear offline copies." }
                 }
                 if let note { Text(note) }
-            } header: { Text("Private storage") } footer: {
+            } header: { Heading("Private storage") } footer: {
                 Text(
                     "The latest timeline, tasks, memories, people and up to 39 opened conversations are encrypted on this phone. They refresh on reconnect. Pending edits and recordings are stored separately and survive clearing this cache."
                 )
@@ -264,7 +269,7 @@ struct SettingsScreen: View {
         }.screen().navigationTitle("Settings").task { await model.loadAdmin() }.refreshable { await model.loadAdmin() }
     }
     @ViewBuilder var processing: some View {
-        Section("Processing & AI") {
+        Section(heading: "Processing & AI") {
             if model.isSignedIn {
                 NavigationLink { AIProviders() } label: { RowLabel("AI Providers", "sparkles") }
                 NavigationLink {
@@ -308,39 +313,38 @@ struct Wizard: View {
     var body: some View {
         NavigationStack {
             Form {
-                ProgressView(value: Double(step + 1), total: 4) {
-                    Text("Step \(step + 1) of 4").font(.caption.weight(.semibold)).foregroundStyle(Pal.muted)
-                }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                if let error { Text(error).foregroundStyle(.orange) }
-                if step == 0 { account }
-                if step == 1 {
-                    if model.server.upload.isEmpty {
-                        Text("No upload key saved. Go back to create one before syncing.").foregroundStyle(
-                            .orange)
-                    }
-                    pairing
+                Section {
+                    ProgressView(value: Double(step + 1), total: 4) {
+                        Text("Step \(step + 1) of 4").font(.caption.weight(.semibold)).foregroundStyle(Pal.muted)
+                    }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
-                if step == 2 {
-                    Preferences()
-                    Button("Check device and server") {
-                        Task {
-                            pending = true
-                            await model.diagnose()
-                            pending = false
-                            step = 3
+                Group {
+                    if let error { Text(error).foregroundStyle(Pal.warn) }
+                    if step == 0 { account }
+                    if step == 1 {
+                        if model.server.upload.isEmpty {
+                            Text("No upload key saved. Go back to create one before syncing.").foregroundStyle(
+                                Pal.warn)
                         }
-                    }.disabled(pending)
-                }
-                if step == 3 {
-                    ForEach(model.checks) { check in
-                        LabeledContent(check.id) {
-                            Text(check.result.rawValue).foregroundStyle(check.result.color)
-                        }
-                        if check.result != .passed { Text(check.tip).font(.caption) }
+                        pairing
                     }
-                    Button("Finish setup") { finish() }.buttonStyle(.brand)
-                }
-                if pending && step != 1 { ProgressView("Checking…") }
+                    if step == 2 {
+                        Preferences()
+                        Button("Check device and server") {
+                            Task {
+                                pending = true
+                                await model.diagnose()
+                                pending = false
+                                step = 3
+                            }
+                        }.disabled(pending)
+                    }
+                    if step == 3 {
+                        ForEach(model.checks) { CheckRow(check: $0) }
+                        Button("Finish setup") { finish() }.buttonStyle(.brand)
+                    }
+                    if pending && step != 1 { ProgressView("Checking…") }
+                }.row()
             }.screen().navigationTitle(headings[step])
                 .toolbar {
                     if step > 0 {
@@ -372,7 +376,7 @@ struct Wizard: View {
                 TextField("Username", text: $user).textContentType(.username).autocorrectionDisabled()
                 SecureField("Password", text: $password).textContentType(.password)
                 Toggle("Keep me signed in on this iPhone", isOn: $model.remember)
-            } header: { Text("Server") } footer: {
+            } header: { Heading("Server") } footer: {
                 Text("Sign in for your private library. Leave credentials blank to reuse this server’s saved session.")
             }
             Section {
@@ -381,7 +385,7 @@ struct Wizard: View {
                     Toggle("Create a new iPhone key", isOn: $generate)
                     if !generate { SecureField("Existing iPhone key", text: $key) }
                 }
-            } header: { Text("Pocket sync") } footer: {
+            } header: { Heading("Pocket sync") } footer: {
                 Text(libraryOnly ? "Browse the library without pairing a Pocket. Existing sync settings stay in place."
                     : "If this is your first sign-in, create a dedicated iPhone key for sync. An upload key alone cannot open the library.")
             }
@@ -415,7 +419,7 @@ struct Wizard: View {
     }
     var pairing: some View {
         Group {
-            Section("Bluetooth") {
+            Section(heading: "Bluetooth") {
                 Text(
                     "Wait until the Mac releases Pocket. Use the existing 16-character session key from the Mac. Leave blank to reuse a saved key on this phone."
                 )

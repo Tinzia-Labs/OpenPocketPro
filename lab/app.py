@@ -1,7 +1,7 @@
 """Single-process private Pocket library and durable inference worker."""
 import asyncio
 from . import recovery, trash
-from . import daily, studio, organizer, search, providers
+from . import assistant, daily, studio, organizer, search, providers
 import collections
 import hashlib
 import hmac
@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from argon2 import PasswordHasher
@@ -35,6 +36,7 @@ PASSWORDS = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
 SESSION_SHORT = 12 * 3600
 SESSION_REMEMBER = 30 * 86400
 MAX_BYTES = 256 * 1024 * 1024
+STORING = asyncio.Lock()  # one upload at a time checks and replaces a stored original
 DIARIZATION_BASE_URL = os.getenv("DIARIZATION_BASE_URL", "").rstrip("/")
 SORTFORMER_BASE_URL = os.getenv("SORTFORMER_BASE_URL", "").rstrip("/")
 DIARIZATION_API_KEY = os.getenv("DIARIZATION_API_KEY", "")
@@ -74,6 +76,12 @@ def database():
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def intact(key):
+    """Whether the stored original still has the bytes it is named after."""
+    with (ROOT / key).open("rb") as src:
+        return hashlib.file_digest(src, "sha256").hexdigest() == key
 
 
 def setup_required():
@@ -672,6 +680,7 @@ async def lifespan(app):
         organizer.migrate(db)
         search.migrate(db)
         trash.migrate(db)
+        assistant.migrate(db)
         # Upgrade the original single upload token in-place. Store only a hash;
         # this does not touch recordings, transcripts, summaries, or job state.
         if not db.execute("SELECT 1 FROM upload_keys LIMIT 1").fetchone():
@@ -796,7 +805,9 @@ def account():
         reports = [dict(row) for row in db.execute("""SELECT r.upload_key_id,r.status,r.last_sync,
             r.failures,r.last_error,r.updated,k.name FROM gateway_reports r
             JOIN upload_keys k ON k.id=r.upload_key_id ORDER BY r.updated DESC""")]
-    return {"username": user["username"], "upload_keys": keys, "gateway_reports": reports}
+        helper = db.execute("SELECT prefix,created,used,lookups FROM assistant_key").fetchone()
+    return {"username": user["username"], "upload_keys": keys, "gateway_reports": reports,
+            "assistant": dict(helper) if helper else None}
 
 
 @app.post("/api/gateway/status")
@@ -952,12 +963,18 @@ async def upload(request: Request):
         }[ext]:
             raise HTTPException(415, "Check the recording format")
         key = file_hash.hexdigest()
-        with database() as db:
-            db.execute("BEGIN IMMEDIATE")
-            if not (ROOT / key).exists():
-                tmp.replace(ROOT / key)
-            db.execute("""INSERT OR IGNORE INTO recordings(id,name,ext,created,captured,bytes)
-                          VALUES (?,?,?,?,?,?)""", (key, name, ext, time.time(), captured, size))
+        stored = ROOT / key
+        async with STORING:
+            # A receipt lets the phone drop its copy, so never vouch for a damaged original.
+            if not stored.exists():
+                tmp.replace(stored)
+            elif not await run_in_threadpool(intact, key):
+                os.link(stored, ROOT / f"{key}.damaged-{uuid4().hex}")  # keep it for inspection
+                tmp.replace(stored)
+                print("Replaced a damaged original:", key, flush=True)
+            with database() as db:
+                db.execute("""INSERT OR IGNORE INTO recordings(id,name,ext,created,captured,bytes)
+                              VALUES (?,?,?,?,?,?)""", (key, name, ext, time.time(), captured, size))
         return {"id": key}
     finally:
         tmp.unlink(missing_ok=True)
@@ -1351,5 +1368,6 @@ daily.register(app, database, owner)
 studio.register(app, database, owner)
 organizer.register(app, database, owner, speaker_groups)
 search.register(app, database, owner)
+assistant.register(app, database, owner, digest)
 providers.register(app, database, owner, ROOT)
 app.mount("/", StaticFiles(directory=STATIC, html=True))

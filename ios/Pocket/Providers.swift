@@ -48,13 +48,13 @@ struct AIProviders: View {
             if busy { ProgressView("Checking provider…") }
             if let warning { Text(warning).foregroundStyle(Pal.warn) }
             if let config {
-                Section("Ollama · default") {
+                Section(heading: "Ollama · default") {
                     LabeledContent("Local model", value: config.local)
                     Button("Check local availability") { update("/local", [:]) }
                     Text("Automatic processing stays local. These choices apply to analyses you start and review.")
                         .font(.footnote)
                 }
-                Section("ChatGPT") {
+                Section(heading: "ChatGPT") {
                     if config.connected {
                         Text(config.email ?? "Account connected")
                         Link("Manage usage", destination: usageURL)
@@ -88,7 +88,7 @@ struct AIProviders: View {
                 }
                 if let message = config.notice { Text(message) }
                 if let output = config.result { Text(output).font(.caption).textSelection(.enabled) }
-                Section("Manual analyses") {
+                Section(heading: "Manual analyses") {
                     ForEach(["summary", "briefing", "tasks", "memory", "assistant"], id: \.self) { task in
                         Picker(analysisNames[task]!, selection: Binding(
                             get: { config.routes[task] ?? "ollama" },
@@ -175,14 +175,14 @@ struct AnalysisReview: View {
                 Link("Manage ChatGPT usage", destination: usageURL)
             }
             if let answer {
-                Section("Result · " + String(format: "%.1f s", answer.seconds)) {
+                Section(heading: "Result · " + String(format: "%.1f s", answer.seconds)) {
                     Text(answer.result).textSelection(.enabled)
                     Text("Preview only. Your library is unchanged.").font(.footnote)
                 }
             }
             if let preview {
                 let cloud = preview.provider == "chatgpt"
-                Section(cloud ? "Using ChatGPT plan" : "Local Ollama") {
+                Section(heading: cloud ? "Using ChatGPT plan" : "Local Ollama") {
                     Text(preview.model)
                     if cloud { Link("Manage usage", destination: usageURL) }
                     Text(preview.text).textSelection(.enabled).privacySensitive()

@@ -199,6 +199,11 @@ struct Heading: View {
     init(_ text: String) { self.text = text }
     var body: some View { Text(text).font(.headline).foregroundStyle(Pal.ink).textCase(nil) }
 }
+extension Section where Parent == Heading, Content: View, Footer == EmptyView {
+    init(heading: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { Heading(heading) })
+    }
+}
 /// Filter pills with counts. Scrolls sideways when text is large.
 struct Pills<Value: Hashable>: View {
     let options: [(value: Value, title: String, count: Int)]

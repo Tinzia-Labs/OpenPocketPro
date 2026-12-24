@@ -161,7 +161,7 @@ struct ItemEditor: View {
     var body: some View {
         Form {
             if let error { Text(error).foregroundStyle(Pal.warn).listRowBackground(Pal.warnbg) }
-            Section(item.kind == "task" ? "Task" : "Memory") {
+            Section(heading: item.kind == "task" ? "Task" : "Memory") {
                 TextField("Text", text: $item.text, axis: .vertical).lineLimit(1...8)
                 Text("\(item.text.count)/1500").font(.caption).foregroundStyle(Pal.muted)
                 Picker("State", selection: $item.state) {
@@ -194,7 +194,7 @@ struct ItemEditor: View {
                 }
             }
             if !item.sources.isEmpty {
-                Section("Evidence") {
+                Section(heading: "Evidence") {
                     ForEach(item.sources.indices, id: \.self) { i in
                         let source = item.sources[i]
                         VStack(alignment: .leading, spacing: 6) {
@@ -265,7 +265,7 @@ struct PendingEdits: View {
                         }
                     }
                 }
-            } header: { Text("Pending edits on this phone") }
+            } header: { Heading("Pending edits on this phone") }
             footer: { Text("Changes are compared on reconnect. Review before sending to the server.") }.row()
         }
     }
@@ -312,7 +312,7 @@ private struct ReviewEdit: View {
     }
 
     private func version(_ title: String, _ item: Item) -> some View {
-        Section(title) {
+        Section(heading: title) {
             Text(item.text).textSelection(.enabled)
             LabeledContent("State", value: item.state.capitalized)
             LabeledContent("Category", value: item.category.capitalized)

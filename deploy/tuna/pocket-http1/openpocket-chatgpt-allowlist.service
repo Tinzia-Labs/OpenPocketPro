@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh OpenAI connector addresses for OpenPocketPro
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/openpocket/chatgpt-allowlist.py /etc/traefik/dynamic /etc/openpocket-ingress/routes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/etc/traefik/dynamic /etc/openpocket-ingress/routes

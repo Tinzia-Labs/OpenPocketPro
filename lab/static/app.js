@@ -421,15 +421,49 @@ $('person-form').onsubmit = async e => {
   try { await api('/api/people', {name:$('person-name').value.trim()}); $('person-name').value = ''; await openPeople() }
   catch(e) { error(e) }
 }
+function assistantRow(a) {
+  const [title, path] = {claude:['Claude','/mcp'], chatgpt:['ChatGPT','/mcp/chatgpt']}[a.name]
+  const url = '/api/account/assistants/' + a.name, on = !!a.prefix
+  const row = document.createElement('div')
+  row.className = 'key-row'
+  const label = document.createElement('span')
+  label.textContent = title + (!on ? ' · Off' : ' · On · ' +
+    (a.used ? `Last used ${new Date(a.used*1000).toLocaleString()} · Lookups: ${a.lookups}` : 'Not used yet'))
+  const create = document.createElement('button')
+  create.textContent = on ? 'Replace key' : 'Create key'
+  create.setAttribute('aria-label', create.textContent + ' for ' + title)
+  create.onclick = async () => {
+    if (on && !confirm(`Replace the ${title} key? The current one stops working right away.`)) return
+    try {
+      const result = await api(url + '/key', '')
+      $('new-assistant-key').hidden = false
+      $('new-assistant-key').textContent = `${title} address: ${location.origin}${path}\nKey, also called a bearer token (copy now; it will not be shown again): ${result.key}`
+      await openSettings()
+    } catch(e) { error(e) }
+  }
+  row.append(label, create)
+  if (on) {
+    const revoke = document.createElement('button')
+    revoke.textContent = 'Turn off'
+    revoke.setAttribute('aria-label', 'Turn off access for ' + title)
+    revoke.onclick = async () => {
+      if (!confirm(`Turn off access for ${title}? It stops reading your library right away.`)) return
+      try {
+        await api(url + '/revoke', '')
+        $('new-assistant-key').hidden = true
+        $('new-assistant-key').textContent = ''
+        await openSettings()
+      } catch(e) { error(e) }
+    }
+    row.append(revoke)
+  }
+  return row
+}
 async function openSettings(seq=++generation) {
   const data = await api('/api/account')
   if (seq!==generation) return
   $('account-name').textContent = 'Signed in as ' + data.username
-  const helper = data.assistant
-  $('assistant-status').textContent = !helper ? 'Off. No assistant can read your library.' :
-    `On · ${helper.prefix}… · ` + (helper.used ? `Last used ${new Date(helper.used*1000).toLocaleString()} · Lookups: ${helper.lookups}` : 'Not used yet')
-  $('assistant-create').textContent = helper ? 'Replace assistant key' : 'Create assistant key'
-  $('assistant-revoke').hidden = !helper
+  $('assistants').replaceChildren(...data.assistants.map(assistantRow))
   $('upload-keys').replaceChildren()
   $('gateway-status').replaceChildren()
   const reports = new Map((data.gateway_reports || []).map(report => [report.upload_key_id, report]))
@@ -482,24 +516,6 @@ $('password-form').onsubmit = async e => {
       new_password:$('new-password').value})
     $('current-password').value = $('new-password').value = ''
     $('message').textContent = 'Password updated. Other sessions were signed out.'
-  } catch(e) { error(e) }
-}
-$('assistant-create').onclick = async () => {
-  if (!$('assistant-revoke').hidden && !confirm('Replace the assistant key? The current one stops working right away.')) return
-  try {
-    const result = await api('/api/account/assistant-key', '')
-    $('new-assistant-key').hidden = false
-    $('new-assistant-key').textContent = `Address: ${location.origin}/mcp\nKey (copy now; it will not be shown again): ${result.key}`
-    await openSettings()
-  } catch(e) { error(e) }
-}
-$('assistant-revoke').onclick = async () => {
-  if (!confirm('Turn off assistant access? The assistant stops reading your library right away.')) return
-  try {
-    await api('/api/account/assistant-key/revoke', '')
-    $('new-assistant-key').hidden = true
-    $('new-assistant-key').textContent = ''
-    await openSettings()
   } catch(e) { error(e) }
 }
 $('key-form').onsubmit = async e => {

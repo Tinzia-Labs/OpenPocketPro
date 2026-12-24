@@ -805,9 +805,9 @@ def account():
         reports = [dict(row) for row in db.execute("""SELECT r.upload_key_id,r.status,r.last_sync,
             r.failures,r.last_error,r.updated,k.name FROM gateway_reports r
             JOIN upload_keys k ON k.id=r.upload_key_id ORDER BY r.updated DESC""")]
-        helper = db.execute("SELECT prefix,created,used,lookups FROM assistant_key").fetchone()
+        assistants = assistant.status(db)
     return {"username": user["username"], "upload_keys": keys, "gateway_reports": reports,
-            "assistant": dict(helper) if helper else None}
+            "assistants": assistants}
 
 
 @app.post("/api/gateway/status")

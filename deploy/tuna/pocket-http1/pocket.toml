@@ -14,6 +14,15 @@
   service = "openpocketpro"
   middlewares = ["pocket-assistant-only","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
 
+# ChatGPT's own path. chatgpt-allowlist.py generates pocket-chatgpt-only from OpenAI's published addresses.
+# Without that file this router is rejected and the rule above refuses the path.
+[http.routers.openpocketChatGPT]
+  rule = "Host(`pocket.tinzia.com`) && PathPrefix(`/mcp/chatgpt`)"
+  priority = 1001
+  entryPoints = ["pocket"]
+  service = "openpocketpro"
+  middlewares = ["pocket-chatgpt-only","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
+
 [http.middlewares.pocket-https.headers.customRequestHeaders]
   X-Forwarded-Proto = "https"
   X-Forwarded-Port = "443"

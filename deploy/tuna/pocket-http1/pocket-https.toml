@@ -21,6 +21,17 @@
   [http.routers.openpocketAssistant.tls]
     certResolver = "cf"
 
+# ChatGPT's own path. chatgpt-allowlist.py generates pocket-chatgpt-only from OpenAI's published addresses.
+# Without that file this router is rejected and the rule above refuses the path.
+[http.routers.openpocketChatGPT]
+  rule = "Host(`pocket.tinzia.com`) && PathPrefix(`/mcp/chatgpt`)"
+  priority = 1001
+  entryPoints = ["websecure"]
+  service = "openpocketpro"
+  middlewares = ["pocket-chatgpt-only","chain-no-auth"]
+  [http.routers.openpocketChatGPT.tls]
+    certResolver = "cf"
+
 [http.serversTransports.pocketOrigin]
   serverName = "pocket-origin.internal"
   rootCAs = ["/etc/traefik/certs/pocket-origin-ca.pem"]

@@ -52,7 +52,6 @@ input,audio,form button{width:100%;margin-bottom:16px}
 .remember{display:flex;align-items:center;gap:10px;margin:0 0 16px;color:var(--muted)}
 .remember input{width:20px;min-height:20px;margin:0;accent-color:var(--accent)}
 .key-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-#assistant-revoke{margin-left:10px}
 #new-key,#new-assistant-key{white-space:pre-line;display:block;padding:14px;margin:0 0 16px;background:var(--warnbg);border-radius:12px;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 

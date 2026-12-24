@@ -25,11 +25,13 @@ def check(root):
     ) as c:
         keys = [c.post("/api/recordings", headers={**gateway, "X-Filename": f"filesecret{n}.mp3"},
                        content=b"ID3" + bytes(512 + n)).json()["id"] for n in range(2)]
-        assert c.post("/api/account/assistant-key").status_code == 401
+        make = "/api/account/assistants/claude/key"
+        assert c.post(make).status_code == 401
         assert c.post("/api/setup", json={"setup_key": os.environ["POCKET_SETUP_KEY"],
             "username": "admin", "password": "test-password-123"}).is_success
-        assert c.post("/api/account/assistant-key").status_code == 403
-        assert c.get("/api/account").json()["assistant"] is None
+        assert c.post(make).status_code == 403
+        assert c.post("/api/account/assistants/other/key", headers=owner).status_code == 422
+        assert c.get("/api/account").json()["assistants"] == [{"name": "claude"}, {"name": "chatgpt"}]
         with app.database() as db:
             for n, key in enumerate(keys):
                 db.execute("""UPDATE recordings SET captured=?,transcript=?,latest_run_id='t',status='ready',
@@ -47,7 +49,8 @@ def check(root):
                 db.execute("INSERT INTO entries VALUES(?,?,?,?,?,'normal',NULL,NULL,'personal',NULL,1)",
                            (eid, eid, kind, "entry-" + eid, state))
 
-        token = c.post("/api/account/assistant-key", headers=owner).json()["key"]
+        token, other = (c.post(f"/api/account/assistants/{name}/key", headers=owner).json()["key"]
+                        for name in ("claude", "chatgpt"))
         c.cookies.clear()
         seen = []
 
@@ -80,9 +83,16 @@ def check(root):
         for path in ("/api/organizer", "/api/timeline", "/api/account", "/api/recordings/" + keys[0],
                      "/api/recordings/" + keys[0] + "/audio", "/api/conversations/" + cid):
             assert c.get(path, headers=bearer).status_code == 401, path
-        for path in ("/api/recordings", "/api/entries", "/api/search", "/api/gateway/status", "/api/account/assistant-key"):
+        for path in ("/api/recordings", "/api/entries", "/api/search", "/api/gateway/status", make):
             assert c.post(path, headers=bearer, content=b"{}").status_code == 401, path
-        assert c.get("/mcp").status_code == c.delete("/mcp").status_code == 405
+        for path, right, wrong, origin in (("/mcp", token, other, "https://claude.ai"),
+                                           ("/mcp/chatgpt", other, token, "https://chatgpt.com")):
+            assert c.get(path).status_code == c.delete(path).status_code == 405
+            for value, sent, code in ((right, origin, 200), (wrong, origin, 401), (right, "https://evil.example", 403)):
+                r = c.post(path, headers={"Authorization": "Bearer " + value, "Origin": sent}, json=hello)
+                assert r.status_code == code, (path, sent, r.status_code)
+        assert c.post("/mcp?name=chatgpt", headers={"Authorization": "Bearer " + other}, json=hello).status_code == 401
+        assert c.post("/%6Dcp/chatgpt", headers={"Authorization": "Bearer " + other}, json=hello).status_code == 200
         raw(hello, 403, Origin="https://evil.example")
         raw(hello, Origin="https://claude.ai")
 
@@ -145,14 +155,29 @@ def check(root):
         assert c.post(f"/api/recordings/{keys[0]}/trash?mode=transcript", headers=owner).is_success
         assert not use("find_conversations")["conversations"] and not use("list_tasks")["tasks"]
         use("get_conversation", True, id=cid)
-        status = c.get("/api/account").json()["assistant"]
-        assert status["lookups"] > 20 and status["prefix"] == token[:8] and "token_hash" not in status
-        old, token = token, c.post("/api/account/assistant-key", headers=owner).json()["key"]
+        claude, chatgpt = c.get("/api/account").json()["assistants"]
+        assert claude["lookups"] > 20 and claude["prefix"] == token[:8] and "token_hash" not in claude
+        assert chatgpt["lookups"] == 0 and chatgpt["prefix"] == other[:8]
+        old, token = token, c.post(make, headers=owner).json()["key"]
         assert c.post("/mcp", headers={"Authorization": "Bearer " + old}, json=hello).status_code == 401
         assert legacy("tools/list")["result"]
-        assert c.post("/api/account/assistant-key/revoke", headers=owner).is_success
+        assert c.post("/api/account/assistants/claude/revoke", headers=owner).is_success
         assert c.post("/mcp", headers={"Authorization": "Bearer " + token}, json=hello).status_code == 401
-        print("PASS · assistant access, both protocols, lookups, privacy, deletion, revocation")
+        assert c.post("/mcp/chatgpt", headers={"Authorization": "Bearer " + other}, json=hello).is_success
+
+        # The first release's single key keeps working after the upgrade, and stays off once revoked.
+        with app.database() as db:
+            db.execute("""CREATE TABLE assistant_key(id INTEGER PRIMARY KEY CHECK(id=1), token_hash TEXT NOT NULL,
+                prefix TEXT NOT NULL, created REAL NOT NULL, used REAL, lookups INTEGER NOT NULL DEFAULT 0)""")
+            db.execute("INSERT INTO assistant_key VALUES(1,?,'old',1,2,3)", (app.digest(token),))
+            assistant.migrate(db)
+        assert legacy("tools/list")["result"]
+        assert c.get("/api/account").json()["assistants"][0]["lookups"] == 3
+        assert c.post("/api/account/assistants/claude/revoke", headers=owner).is_success
+        with app.database() as db:
+            assistant.migrate(db)
+        assert c.post("/mcp", headers={"Authorization": "Bearer " + token}, json=hello).status_code == 401
+        print("PASS · assistant access, both protocols, lookups, privacy, deletion, revocation, separate keys, upgrade")
 
 
 if __name__ == "__main__":

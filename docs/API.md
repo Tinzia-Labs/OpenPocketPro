@@ -15,7 +15,7 @@ and keys out of logs and analytics. Responses are private and must not be cached
   across launches only if the user opted in. Sign out with the API before discarding it.
 * Upload keys are separate bearer credentials. They authorize only the two gateway operations
   below. They cannot search, list, read, export or administer the library.
-* The optional assistant key is another separate bearer credential. It authorizes only `/mcp`.
+* Optional assistant keys are also separate bearer credentials. Each authorizes only its own MCP path.
 * Successful requests return HTTP 200 unless noted. Errors use `{detail: string | validation[]}`.
   Handle 400 invalid value, 401 missing session or incorrect credentials, 403 missing header,
   404 missing or superseded object, 409 busy/stale, 413 too large, 415 unsupported media,
@@ -81,17 +81,17 @@ gateway's state by active key ID. Unknown data should remain unknown.
 
 ## Assistant access (MCP)
 
-`POST /mcp` lets one assistant, such as Claude Duet, read the library. It is off until the owner
-creates a key under Account. The key is a separate bearer credential. It opens only this path,
-and no other credential opens it.
+Assistants such as Claude Duet and ChatGPT can read the library through MCP. Each is off until the
+owner creates its key under Account. Claude uses `/mcp` and ChatGPT uses `/mcp/chatgpt`. A key is a
+separate bearer credential that opens only its own path, and no other credential opens that path.
 
 | Operation | Inputs | Success |
 | --- | --- | --- |
-| POST `/api/account/assistant-key` | Owner session, empty body | `{key}`, shown once. Replaces any earlier key |
-| POST `/api/account/assistant-key/revoke` | Owner session, empty body | OK. Access ends at once |
-| POST `/mcp` | Assistant key, one JSON-RPC message up to 64 KiB | MCP result. GET and DELETE return 405 |
+| POST `/api/account/assistants/{name}/key` | Owner session, `claude` or `chatgpt`, empty body | `{key}`, shown once. Replaces that assistant's earlier key |
+| POST `/api/account/assistants/{name}/revoke` | Owner session, `claude` or `chatgpt`, empty body | OK. Access ends at once |
+| POST `/mcp`, `/mcp/chatgpt` | That assistant's key, one JSON-RPC message up to 64 KiB | MCP result. GET and DELETE return 405 |
 
-`GET /api/account` includes `assistant`: null when off, otherwise `{prefix,created,used?,lookups}`.
+`GET /api/account` includes `assistants`: `{name}` when off, otherwise `{name,prefix,created,used?,lookups}`.
 
 The tools are `find_conversations`, `get_conversation`, `list_tasks` and `list_people`. All are
 read-only. They return finished summaries and their decisions, commitments, actions, facts,
@@ -100,18 +100,23 @@ audio, voice samples, file names, memories, dismissed tasks or removed recording
 without a finished summary is omitted because its temporary title is transcript text.
 
 The endpoint is stateless. It supports MCP 2026-07-28 and the `initialize` handshake of
-2025-11-25, 2025-06-18 and 2025-03-26. Requests with a browser Origin other than Claude's are refused.
-The proxy accepts `/mcp` only from [Anthropic's published outbound addresses](https://platform.claude.com/docs/en/api/ip-addresses).
-Other Anthropic customers share those addresses, so the key remains the real control.
+2025-11-25, 2025-06-18 and 2025-03-26. Requests with a browser Origin other than the assistant's own are refused.
+The proxy accepts `/mcp` only from [Anthropic's published outbound addresses](https://platform.claude.com/docs/en/api/ip-addresses)
+and `/mcp/chatgpt` only from [OpenAI's](https://openai.com/chatgpt-connectors.json), refreshed daily.
+Other customers share those addresses, so the key remains the real control.
 
 To connect Claude:
 
-1. In OpenPocketPro on the web, open Settings, Account, Assistant access and create a key.
+1. In OpenPocketPro on the web, open Settings, Account, Assistant access and create the Claude key.
 2. In Claude, open the connector settings and add a custom connector with the address
    `https://pocket.tinzia.com/mcp`.
 3. Choose API key as the sign-in method, send it as `Authorization: Bearer`, and paste the key.
 4. Keep approval on for connectors that can send, buy or change something. Recorded speech can
    contain text that looks like an instruction.
+
+To connect ChatGPT, create the ChatGPT key and add a custom MCP server with the address
+`https://pocket.tinzia.com/mcp/chatgpt` and the key as its bearer token. OpenAI's help page limits this to
+some plans, and its developer page says only OAuth is supported, so availability depends on the account.
 
 Everything the assistant reads leaves the private network and goes to its provider.
 

@@ -185,6 +185,20 @@ forged forwarding header. Addresses in both permitted ranges reached the key che
 The backup is `/var/backups/openpocketpro-20261224T185601Z`. Earlier routes are in
 `/etc/traefik/backup-pre-assistant` on CT2520. To stop access quickly, revoke the key in Account.
 
+## December 24 release: separate ChatGPT access
+
+Adds `/mcp/chatgpt` with its own key and moves the single key into `assistant_keys`. The Claude key
+was unchanged by the upgrade. The `openpocketChatGPT` router admits only OpenAI's published ranges.
+OpenAI changes that list, so CT2520 runs `chatgpt-allowlist.py` daily from a systemd timer. Install it
+in `/usr/local/lib/openpocket` with its service and timer, and run the service once before adding the
+routers. It keeps the previous list if the new one is malformed, too small, too broad or not public. If
+the generated file is missing, the path is refused.
+
+On HTTP/2 and HTTP/1.1, each company's addresses reached only its own path, and all others received 403.
+Downtime was 1.2 seconds. The backup is `/var/backups/openpocketpro-20261224T195836Z`. Earlier routes
+are in `/etc/traefik/backup-pre-chatgpt` on CT2520. Before returning to the previous release, copy the Claude
+row back into `assistant_key`, or create a new Claude key afterwards.
+
 ## Replacement machine rehearsal
 
 On 2026-12-24 the nightly Proxmox Backup Server copy of CT2593 was restored to a

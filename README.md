@@ -104,6 +104,34 @@ forwarding to 127.0.0.1:8266. Allow large audio bodies, byte ranges and the
 Authorization header. Disable proxy caching and request logging for this
 origin. Keep all three services off the public internet.
 
+### Assistants on a Docker installation
+
+Claude and ChatGPT access is off until you connect it, and needs two extra steps outside Tuna.
+[docs/API.md](docs/API.md#assistant-access-mcp) describes what each assistant can read.
+
+1. Set your own public address in .env before connecting ChatGPT. The default is
+   `https://pocket.tinzia.com`, so without this ChatGPT is sent to the wrong site to sign in.
+
+   ```ini
+   POCKET_PUBLIC_URL=https://recordings.example.com
+   ```
+
+2. Limit who can reach the assistant paths in your reverse proxy. The container does not check
+   source addresses. It only requires the key or sign-in.
+
+   | Path | Allow only |
+   | --- | --- |
+   | `/mcp/chatgpt` and below | [OpenAI's published addresses](https://openai.com/chatgpt-connectors.json), which change |
+   | `/mcp` | Anthropic: `160.79.104.0/21` and `153.61.208.0/20` |
+
+   Match `/mcp/chatgpt` before `/mcp`. OpenAI's servers must also reach `/.well-known/oauth-protected-resource`,
+   the same path followed by `/mcp/chatgpt`, and `/.well-known/oauth-authorization-server`. These hold no
+   private data. Everything else, including the `/oauth/authorize` approval page your own browser opens,
+   can stay on your VPN.
+
+The [Traefik files used on Tuna](deploy/tuna/pocket-http1/) are a working example, including a daily update of
+OpenAI's addresses.
+
 After setup, open the origin in Safari and use Share → Add to Home Screen.
 Sessions use persistent secure cookies. The PWA requires connectivity.
 For Bluetooth sync and offline reading, use the [SwiftUI iPhone app](ios/README.md).

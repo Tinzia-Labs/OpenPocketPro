@@ -8,7 +8,7 @@ Settings → AI Providers controls manual analyses. The shared server stores one
 2. On your Mac, open Terminal and change to the project root first. For this checkout, run the first command below from any directory. Then create a Python 3.12 environment with the helper dependencies, including HTTPX support for SOCKS proxies.
 
    ```sh
-   cd ~/Documents/Projects/Pocket/OpenPocketPro
+   cd path/to/OpenPocketPro
    python3.12 -m venv .venv-chatgpt
    .venv-chatgpt/bin/python -m pip install 'PyJWT[crypto]==2.12.1' 'httpx[socks]==0.28.1'
    ```
@@ -16,7 +16,7 @@ Settings → AI Providers controls manual analyses. The shared server stores one
 3. In Settings → AI Providers, select **Continue with ChatGPT**. On your Mac run the command below with your own HTTPS origin. The helper asks privately for the single-use code displayed in Settings. A code expires in 15 minutes. Never paste codes or tokens into a chat.
 
    ```sh
-   .venv-chatgpt/bin/python -m lab.connect_chatgpt --open --server https://pocket.tinzia.com
+   .venv-chatgpt/bin/python -m lab.connect_chatgpt --open --server https://recordings.example.com
    ```
 
 4. Use the browser that opens on that Mac. The printed loopback link is temporary and works only while the helper is listening. Do not bookmark it. Verify the OpenAI domain and the OpenPocketPro registration. Choose the intended account and workspace, then review and approve plan access. OpenPocketPro uses dynamic registration, a stable host UUID, PKCE, state and nonce. It verifies the signed identity and plan grant. It never reads Codex or PrintPort credentials. Wait for **Sign-in verified**. If the exchange fails, the helper keeps only the newly issued public client ID for retry and discards the single-use code. A local-only connection still needs the transfer step.

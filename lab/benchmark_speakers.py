@@ -21,7 +21,7 @@ def main():
     parser.add_argument("recording_id")
     parser.add_argument("--db", type=Path, default=Path("/var/lib/openpocketpro/library.sqlite3"))
     parser.add_argument("--audio-dir", type=Path, default=Path("/var/lib/openpocketpro"))
-    parser.add_argument("--url", default=os.getenv("DIARIZATION_BASE_URL", "http://192.168.1.43:8002"))
+    parser.add_argument("--url", default=os.getenv("DIARIZATION_BASE_URL", "http://127.0.0.1:8002"))
     args = parser.parse_args()
     token = os.getenv("DIARIZATION_API_KEY")
     if not token:

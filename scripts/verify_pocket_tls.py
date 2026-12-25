@@ -13,7 +13,7 @@ def check(host, address, cafile, alpn, groups, expected):
            "-groups", groups, "-no_ticket"]
     if cafile:
         cmd.extend(["-CAfile", cafile])
-    result = subprocess.run(cmd, input="", capture_output=True, text=True, timeout=12)
+    result = subprocess.run(cmd, input="", capture_output=True, encoding="utf-8", errors="replace", timeout=12)
     if result.returncode:
         raise ValueError(next((line for line in result.stderr.splitlines()
                                if "error" in line.lower()), "TLS handshake failed"))

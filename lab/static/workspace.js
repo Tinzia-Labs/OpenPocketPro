@@ -436,7 +436,7 @@ async function settingsPage(seq,hash) {
           await api('/api/devices/'+g.id+'/sync?mode='+(selection==='Wi-Fi first'?'auto':'bluetooth'),'')
           await route()
         })
-        panel.append(controls,el('p',!g.applied?'Preference stored on Tuna. This gateway has not reported preference support.':g.applied===value?'Applied by gateway.':'Waiting for gateway acknowledgement.'))
+        panel.append(controls,el('p',!g.applied?'Preference stored on the server. This gateway has not reported preference support.':g.applied===value?'Applied by gateway.':'Waiting for gateway acknowledgement.'))
       }
       root.append(panel)
     }

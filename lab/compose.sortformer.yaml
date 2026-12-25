@@ -14,7 +14,7 @@ services:
     volumes:
       - /opt/openpocket-diarization/sortformer-models:/models
     ports:
-      - "192.168.1.43:8003:8003"
+      - "${SPEAKERS_BIND:?Set the private address to listen on}:8003:8003"
     deploy:
       resources:
         reservations:

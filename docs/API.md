@@ -1,6 +1,6 @@
 # OpenPocketPro HTTP API
 
-The private origin is `https://pocket.tinzia.com`. Paths below include the API prefix.
+Examples use `https://recordings.example.com` for your own private origin. Paths below include the API prefix.
 The application uses JSON unless specified. All examples use synthetic values.
 Send requests over trusted HTTPS. Keep recordings, response bodies, queries, cookies,
 and keys out of logs and analytics. Responses are private and must not be cached by proxies.
@@ -110,13 +110,13 @@ To connect Claude:
 
 1. In OpenPocketPro on the web, open Settings, Account, Assistant access and create the Claude key.
 2. In Claude, open the connector settings and add a custom connector with the address
-   `https://pocket.tinzia.com/mcp`.
+   `https://recordings.example.com/mcp`.
 3. Choose API key as the sign-in method, send it as `Authorization: Bearer`, and paste the key.
 4. Keep approval on for connectors that can send, buy or change something. Recorded speech can
    contain text that looks like an instruction.
 
 To connect ChatGPT, add a custom MCP server on the ChatGPT website with the address
-`https://pocket.tinzia.com/mcp/chatgpt` and choose OAuth. ChatGPT opens OpenPocketPro, where the owner signs in
+`https://recordings.example.com/mcp/chatgpt` and choose OAuth. ChatGPT opens OpenPocketPro, where the owner signs in
 and approves. OpenAI limits custom servers to some plans. The desktop app's own MCP form connects from the computer
 instead of from OpenAI, so it is refused.
 
@@ -134,7 +134,7 @@ There is no client registration. Only ChatGPT's published client and return addr
 S256 PKCE is required. Codes last two minutes and work once. Access tokens last one hour. Refresh tokens rotate
 and last 30 days from their last use. Reusing a code, or a refresh token more than a minute after its first use,
 ends the connection. Only token hashes are stored. A new approval replaces the earlier one.
-Set `POCKET_PUBLIC_URL` when the site is not `https://pocket.tinzia.com`.
+Set `POCKET_PUBLIC_URL` to your own address. The built-in default is the maintainer's server.
 
 Everything the assistant reads leaves the private network and goes to its provider.
 

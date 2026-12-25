@@ -1,38 +1,27 @@
-# Every rule in this file must use HostRegexp. One plain Host rule takes HTTP/1.1 away from pocket-upload.toml,
-# and uploads lose their 300-second limit.
 [http.routers.openpocketpro]
-  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`)"
-  entryPoints = ["websecure"]
+  rule = "Host(`recordings.example.com`)"
+  entryPoints = ["pocket"]
   service = "openpocketpro"
-  middlewares = ["chain-no-auth"]
-  [http.routers.openpocketpro.tls]
-    certResolver = "cf"
-    [[http.routers.openpocketpro.tls.domains]]
-      main = "pocket.tinzia.com"
-
+  middlewares = ["crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
 # Assistant endpoint: only Anthropic's published outbound addresses, and the app still requires its key.
 # https://platform.claude.com/docs/en/api/ip-addresses
 [http.middlewares.pocket-assistant-only.ipAllowList]
   sourceRange = ["160.79.104.0/21","153.61.208.0/20"]
 [http.routers.openpocketAssistant]
-  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`) && PathPrefix(`/mcp`)"
+  rule = "Host(`recordings.example.com`) && PathPrefix(`/mcp`)"
   priority = 1000
-  entryPoints = ["websecure"]
+  entryPoints = ["pocket"]
   service = "openpocketpro"
-  middlewares = ["pocket-assistant-only","chain-no-auth"]
-  [http.routers.openpocketAssistant.tls]
-    certResolver = "cf"
+  middlewares = ["pocket-assistant-only","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
 
 # ChatGPT's own path. chatgpt-allowlist.py generates pocket-chatgpt-only from OpenAI's published addresses.
 # Without that file this router is rejected and the rule above refuses the path.
 [http.routers.openpocketChatGPT]
-  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`) && PathPrefix(`/mcp/chatgpt`)"
+  rule = "Host(`recordings.example.com`) && PathPrefix(`/mcp/chatgpt`)"
   priority = 1001
-  entryPoints = ["websecure"]
+  entryPoints = ["pocket"]
   service = "openpocketpro"
-  middlewares = ["pocket-chatgpt-only","chain-no-auth"]
-  [http.routers.openpocketChatGPT.tls]
-    certResolver = "cf"
+  middlewares = ["pocket-chatgpt-only","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
 
 # ChatGPT's approval page. ChatGPT may open it as a popup, and no other site may frame it.
 [http.middlewares.pocket-approval-headers.headers.customResponseHeaders]
@@ -40,14 +29,15 @@
   Content-Security-Policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
   X-Frame-Options = "DENY"
 [http.routers.openpocketApproval]
-  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`) && Path(`/oauth/authorize`)"
+  rule = "Host(`recordings.example.com`) && Path(`/oauth/authorize`)"
   priority = 1002
-  entryPoints = ["websecure"]
+  entryPoints = ["pocket"]
   service = "openpocketpro"
-  middlewares = ["pocket-approval-headers","chain-no-auth"]
-  [http.routers.openpocketApproval.tls]
-    certResolver = "cf"
+  middlewares = ["pocket-approval-headers","crowdsec","middlewares-rate-limit","middlewares-secure-headers","pocket-https"]
 
+[http.middlewares.pocket-https.headers.customRequestHeaders]
+  X-Forwarded-Proto = "https"
+  X-Forwarded-Port = "443"
 [http.serversTransports.pocketOrigin]
   serverName = "pocket-origin.internal"
   rootCAs = ["/etc/traefik/certs/pocket-origin-ca.pem"]
@@ -56,4 +46,4 @@
   passHostHeader = true
   serversTransport = "pocketOrigin"
   [[http.services.openpocketpro.loadBalancer.servers]]
-    url = "https://192.168.25.92:8266/"
+    url = "https://app-host.example:8266/"

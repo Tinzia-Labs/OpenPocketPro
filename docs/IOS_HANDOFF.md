@@ -2,7 +2,7 @@
 
 This document tracks the server and web implementation. The MacBook session
 owns native development, signing, simulator testing and physical device tests.
-The server is Tuna CT2593 at https://pocket.tinzia.com. Use the private network.
+The server is at https://pocket.tinzia.com. Use the private network.
 The native client needs no direct CT143, SQLite or model access.
 
 ## Integration order
@@ -29,7 +29,7 @@ The native client needs no direct CT143, SQLite or model access.
 7. Place search on every tab. POST /api/search with quoted phrases, optional
    inclusive date filters, participant ID and offset. Convert U+0001 and U+0002
    to highlight ranges. Preserve Unicode. Never parse highlights as markup.
-   Token-prefix matching and lexical ranking run on Tuna.
+   Token-prefix matching and lexical ranking run on the server.
 8. Studio can consume authenticated SSE with URLSession bytes. Read complete
    events separated by blank lines, ignore comments, and disconnect at ready,
    failed or backgrounding. Use original playback time for accelerated replay.
@@ -79,7 +79,7 @@ preferences and Studio snapshots. These are decoder examples from different
 points in the test lifecycle. Do not commit generated library data or substitute
 these snapshots for API calls in the app.
 
-## Recovery and synchronization on Tuna
+## Recovery and synchronization on the server
 
 Read `diagnostic` and `retry_target` from processing, recording detail or
 Studio. A ready job may have no detected speech or need audio review.
@@ -96,7 +96,7 @@ A retry with identical bytes is safe. A gateway heartbeat can retain an
 old `last_error` alongside a successful sync. Show historical failure counts
 separately from current status, pending uploads and the last confirmed sync.
 
-On Tuna the longer request-body allowance covers HTTP/1.1 clients that do
+The proxy's longer request-body allowance covers HTTP/1.1 clients that do
 not offer h2. URLSession can negotiate HTTP/2 with the existing shorter
 timeout. Exercise a slow transfer, lock, interruption, reconnect and relaunch
 on the phone. Confirm the local acknowledgment, a single server entry and

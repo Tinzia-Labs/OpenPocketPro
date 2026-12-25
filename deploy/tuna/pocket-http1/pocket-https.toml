@@ -1,3 +1,5 @@
+# Every rule in this file must use HostRegexp. One plain Host rule takes HTTP/1.1 away from pocket-upload.toml,
+# and uploads lose their 300-second limit.
 [http.routers.openpocketpro]
   rule = "HostRegexp(`^pocket[.]tinzia[.]com$`)"
   entryPoints = ["websecure"]
@@ -13,7 +15,7 @@
 [http.middlewares.pocket-assistant-only.ipAllowList]
   sourceRange = ["160.79.104.0/21","153.61.208.0/20"]
 [http.routers.openpocketAssistant]
-  rule = "Host(`pocket.tinzia.com`) && PathPrefix(`/mcp`)"
+  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`) && PathPrefix(`/mcp`)"
   priority = 1000
   entryPoints = ["websecure"]
   service = "openpocketpro"
@@ -24,7 +26,7 @@
 # ChatGPT's own path. chatgpt-allowlist.py generates pocket-chatgpt-only from OpenAI's published addresses.
 # Without that file this router is rejected and the rule above refuses the path.
 [http.routers.openpocketChatGPT]
-  rule = "Host(`pocket.tinzia.com`) && PathPrefix(`/mcp/chatgpt`)"
+  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`) && PathPrefix(`/mcp/chatgpt`)"
   priority = 1001
   entryPoints = ["websecure"]
   service = "openpocketpro"
@@ -38,7 +40,7 @@
   Content-Security-Policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
   X-Frame-Options = "DENY"
 [http.routers.openpocketApproval]
-  rule = "Host(`pocket.tinzia.com`) && Path(`/oauth/authorize`)"
+  rule = "HostRegexp(`^pocket[.]tinzia[.]com$`) && Path(`/oauth/authorize`)"
   priority = 1002
   entryPoints = ["websecure"]
   service = "openpocketpro"

@@ -1,6 +1,6 @@
 # OpenPocketPro beta acceptance · December 22, 2026
 
-Tuna CT2593 is the beta. Pike remains out of scope. The MacBook session owns SwiftUI, phone tests and local evaluation. The server session owns APIs, processing, schema, deployment and web/PWA. The server is authoritative. This tracker is the shared handoff. Server acknowledgement is pending.
+The live server moved from Tuna to the Pike site on December 24. Tuna is the lab. Entries below that name Tuna or CT2593 predate the move. The MacBook session owns SwiftUI, phone tests and local evaluation. The server session owns APIs, processing, schema, deployment and web/PWA. The server is authoritative. This tracker is the shared handoff. Server acknowledgement is pending.
 
 ## Resolved December 24 · stored original integrity
 
@@ -103,4 +103,4 @@ The recorded synthetic comparison found six of six target facts and both intende
 1. Conditional entry updates are live since December 24. Web and iPhone send the `updated` value they read, and the server refuses a stale write with 409. Add idempotent creation before queuing new items or replaying edits automatically.
 2. Server owner to confirm the deployed marker, review sanitized failure evidence, add failed-only retry preconditions and web bulk controls, and test changed wording, corrections across diarization reruns and contradiction handling. Do not replace accepted records or erase history.
 3. MacBook owner to install f19048e when idle, execute the physical matrix, and verify offline edits against a disposable web library. Preserve pending uploads and pairing.
-4. Owner authorization remains required for external real-data inference or any Pike deployment. Neither is required for local testing.
+4. Owner authorization remains required for external real-data inference or any change to the live server at Pike. Neither is required for local testing.

@@ -1,7 +1,8 @@
-# Tuna deployment
+# Deployment
 
-The OpenPocketPro beta on Tuna uses the native systemd installation. It is not
-managed by Docker Compose.
+**The live server moved from Tuna to the Pike site on 2026-12-24.** Tuna is the lab. The live server uses the same
+systemd installation, not Docker Compose, so the paths and procedures below still apply. CT2593 and CT2520 are Tuna's
+app and proxy containers. Dated sections record work done there before the move.
 
 | Item | Location |
 | --- | --- |
@@ -11,8 +12,7 @@ managed by Docker Compose.
 | Environment configuration | `/etc/openpocketpro.env` |
 | Local health check | `curl --cacert /etc/openpocketpro-tls/ca.pem --resolve pocket-origin.internal:8266:127.0.0.1 https://pocket-origin.internal:8266/healthz` |
 
-The deployment verified on 2026-12-24 runs release
-`15f8509952e381cd0426779366858ddfc49216b8`. The running release identifier is
+The live server runs release `42928f4`. The running release identifier is
 recorded at `/opt/.deployed-commit` because the native installation does not
 contain Git metadata.
 
@@ -83,6 +83,8 @@ original HTTP/2 path. No shared listener timeout was increased.
   same single DNS name. The previous exact HTTP Host matcher took precedence
   over the TCP route. The SNI router handles clients that do not offer h2.
   The regular HTTPS router still handles h2. Validate both protocols.
+  Every rule in `pocket-https.toml` must use HostRegexp. Before installing it,
+  `grep -n 'Host(' deploy/tuna/pocket-http1/pocket-https.toml` must print nothing.
 * Test a throttled upload lasting longer than 60 seconds. Compare the
   returned SHA-256 to the source. A synthetic duplicate passed in 67 seconds.
   Monitor new uploads and the reported pending count independently.
@@ -209,6 +211,25 @@ ChatGPT open it as a popup.
 
 `python -m lab.oauth_smoke` passed on Tuna before the switch. Downtime was 1.2 seconds. The backup is
 `/var/backups/openpocketpro-20261224T201250Z`. Earlier routes are in `/etc/traefik/backup-pre-oauth` on CT2520.
+
+## December 24: move to Pike
+
+The library, account, keys and assistant connections moved with the server, and `pocket.tinzia.com` kept its name.
+Afterwards the owner confirmed web sign-in, an iPhone sync, and one Claude and one ChatGPT lookup. A large
+recording arrived with a matching SHA-256 and was processed. Fresh HTTP/2 and HTTP/1.1
+connections passed all six hybrid TLS checks. ChatGPT's automatic hourly renewal has not been observed.
+
+Tuna's proxy still forwards the old address to Pike. CT2593 is stopped, does not start on boot, and is kept until at
+least 2027-01-07. Its library is out of date, so never start it as the live server.
+
+### Correction: upload route
+
+The three assistant releases above added plain `Host` rules to `pocket-https.toml`. Traefik then sent every HTTP/1.1
+request to the HTTPS routers instead of the upload route, so HTTP/1.1 uploads lost the 300-second limit. The access
+limits on the assistant paths still applied. The rules now use HostRegexp at both sites and in this repository.
+
+A disposable Traefik 3.7.10 on CT2520 reproduced it. With the old rules, all four HTTP/1.1 test paths missed the upload
+route. With the new ones all four reached it, while HTTP/2 paths and the assistant allowlists behaved as before.
 
 ## Replacement machine rehearsal
 

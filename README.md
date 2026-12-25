@@ -14,11 +14,10 @@ The lab app below runs separately.
 
 [AI Providers](docs/CHATGPT_SUMMARIES.md) keeps automatic processing local and supports optional, explicitly approved ChatGPT plan requests for manual analyses.
 
-## Live server
+## Install the server
 
-The live server uses the native systemd installation described in
-[docs/TUNA_DEPLOYMENT.md](docs/TUNA_DEPLOYMENT.md). The Compose command below is
-for installations that already use the repository's Compose configuration.
+Run it with Compose as shown below, or natively with systemd. [Deployment](docs/DEPLOYMENT.md) covers the native
+layout, updates, backups, and the reverse proxy.
 
 Clone this repo. In its root generate two different random keys once, then
 store them in a password manager. Keep .env and all data off GitHub.
@@ -110,7 +109,7 @@ Claude and ChatGPT access is off until you connect it, and needs two extra steps
 [docs/API.md](docs/API.md#assistant-access-mcp) describes what each assistant can read.
 
 1. Set your own public address in .env before connecting ChatGPT. The default is
-   `https://pocket.tinzia.com`, so without this ChatGPT is sent to the wrong site to sign in.
+   the maintainer's server, so without this ChatGPT is sent to the wrong site to sign in.
 
    ```ini
    POCKET_PUBLIC_URL=https://recordings.example.com
@@ -129,7 +128,7 @@ Claude and ChatGPT access is off until you connect it, and needs two extra steps
    private data. Everything else, including the `/oauth/authorize` approval page your own browser opens,
    can stay on your VPN.
 
-The [Traefik files for `pocket.tinzia.com`](deploy/tuna/pocket-http1/) are a working example, including a daily update of
+The [Traefik files](deploy/traefik/) are a working example, including a daily update of
 OpenAI's addresses.
 
 After setup, open the origin in Safari and use Share → Add to Home Screen.
@@ -247,7 +246,7 @@ transfer method, pending uploads, errors and last verified synchronization.
   existing generated results. Original audio is retained.
 - The model receives the whole transcript. Check its context window and verify
   decisions against the recording.
-- An isolated ECAPA-TDNN service is deployed on CT143 at its private port 8002.
+- An isolated ECAPA-TDNN service runs on the GPU host at private port 8002.
   Its embeddings enroll local voice samples; ECAPA does not decide where speech
   turns or speaker activity begin. Dedicated diarization uses NVIDIA NeMo's
   offline Sortformer service on private port 8003. The service processes

@@ -673,7 +673,7 @@ enum Tab: Int, CaseIterable, Identifiable {
                 online == false
                     ? .failed : available == true ? .passed : online == true ? .warning : .untested,
                 "Reconnect to Wi-Fi or cellular. A path alone does not prove internet access."),
-            Check("Server HTTPS", Outcome(available), "Check the URL, certificate and your route to Tuna."),
+            Check("Server HTTPS", Outcome(available), "Check the URL, certificate and your route to the server."),
             Check("Upload credential", Outcome(credential), "Verify the dedicated iPhone key in Settings."),
             Check(
                 "Local space", freeBytes > 300_000_000 ? .passed : .warning,

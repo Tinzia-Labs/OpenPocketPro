@@ -92,11 +92,11 @@ Use one frozen input per window. Record the model ID, digest where available, wa
 
 The Mac helper can benchmark the single public fixture before transferring its session to the server. Run `python3 scripts/compare_chatgpt_synthetic.py` to list models and add `--model SLUG --credits-off` only after verifying the usage settings. This runner accepts no recording, transcript path or free-text input. Never run it against a server-owned session. An input fingerprint must match the Qwen runs before comparing the results.
 
-## CT143 follow-up, 2026-12-22
+## Inference server follow-up, 2026-12-22
 
 These controls contain no user audio or private transcript text. Both Qwen3
 runs used the same fixture and prompt as the earlier ChatGPT control
-(`3e5b0e728707`). A temporary CPU-only Ollama instance on CT143 used
+(`3e5b0e728707`). A temporary CPU-only Ollama instance on the inference server used
 three inference threads, 12,288 context tokens, temperature 0, thinking off,
 JSON, and a 1,500 token output limit. It was removed after testing. The
 normal GPU services remained available. Times include model loading.

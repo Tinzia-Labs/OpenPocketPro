@@ -1,6 +1,6 @@
 """Run a repeatable, local Whisper configuration sweep on private audio files.
 
-Example (run on Tuna, keep benchmark output in the persistent app data volume):
+Example (run on the server, keep benchmark output in the persistent app data volume):
   POCKET_BENCHMARK_DIR=/var/lib/openpocketpro/benchmarks \
   python -m lab.benchmark /var/lib/openpocketpro/<recording-id>
 

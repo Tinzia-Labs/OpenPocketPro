@@ -13,7 +13,7 @@ services:
     volumes:
       - /opt/openpocket-diarization/models:/models
     ports:
-      - "192.168.1.43:8002:8002"
+      - "${SPEAKERS_BIND:?Set the private address to listen on}:8002:8002"
     deploy:
       resources:
         reservations:

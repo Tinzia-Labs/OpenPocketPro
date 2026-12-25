@@ -1,5 +1,5 @@
 [tcp.routers.openpocketUploads]
-  rule = "HostSNI(`pocket.tinzia.com`) && !ALPN(`h2`)"
+  rule = "HostSNI(`recordings.example.com`) && !ALPN(`h2`)"
   service = "pocketRead"
   entryPoints = ["websecure"]
   [tcp.routers.openpocketUploads.tls]

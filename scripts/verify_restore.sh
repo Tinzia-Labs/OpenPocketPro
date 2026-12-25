@@ -1,8 +1,8 @@
 #!/bin/bash
-# Run on Tuna CT2593 as root against a trusted, locally created service backup.
+# Run on the app host as root against a trusted, locally created service backup.
 set -eu
 umask 077
-d=${1:?Pass the absolute path of the trusted Tuna backup directory}
+d=${1:?Pass the absolute path of the trusted backup directory}
 case "$d" in
   /var/backups/openpocketpro-*) ;;
   *) echo "Expected a local OpenPocketPro backup." >&2; exit 2 ;;

@@ -2,8 +2,8 @@
 
 This document tracks the server and web implementation. The MacBook session
 owns native development, signing, simulator testing and physical device tests.
-The server is at https://pocket.tinzia.com. Use the private network.
-The native client needs no direct CT143, SQLite or model access.
+Use your own HTTPS server address on a private network.
+The native client needs no direct inference server, SQLite or model access.
 
 ## Integration order
 

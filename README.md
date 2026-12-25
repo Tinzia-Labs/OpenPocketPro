@@ -1,9 +1,9 @@
-# OpenPocketPro · experimental beta
+# OpenPocketPro
 
-A single-owner phone library for Pocket recordings. See the [native iPhone beta](ios/README.md) for direct synchronization and the SwiftUI client.
+A single-owner phone library for Pocket recordings. See the [native iPhone app](ios/README.md) for direct synchronization and the [release notes](docs/RELEASE_NOTES.md) for what each version includes.
 
 The native iPhone client or the Mac handles Bluetooth and Wi-Fi,
-Tuna stores audio and queues work, and private OpenAI-compatible endpoints on a
+your server stores audio and queues work, and private OpenAI-compatible endpoints on a
 GPU host handle transcription and summaries. The phone can also import files.
 
 This is a source fork of [Pocket Libre by Shah Baig](https://github.com/shahcolate/pocket-libre/tree/2d2094e6f50d11d3be8ec59ca802e38f4fefe9aa)
@@ -14,9 +14,9 @@ The lab app below runs separately.
 
 [AI Providers](docs/CHATGPT_SUMMARIES.md) keeps automatic processing local and supports optional, explicitly approved ChatGPT plan requests for manual analyses.
 
-## Tuna server
+## Live server
 
-The current Tuna beta uses the native systemd installation described in
+The live server uses the native systemd installation described in
 [docs/TUNA_DEPLOYMENT.md](docs/TUNA_DEPLOYMENT.md). The Compose command below is
 for installations that already use the repository's Compose configuration.
 
@@ -106,7 +106,7 @@ origin. Keep all three services off the public internet.
 
 ### Assistants on a Docker installation
 
-Claude and ChatGPT access is off until you connect it, and needs two extra steps outside Tuna.
+Claude and ChatGPT access is off until you connect it, and needs two extra steps on your own installation.
 [docs/API.md](docs/API.md#assistant-access-mcp) describes what each assistant can read.
 
 1. Set your own public address in .env before connecting ChatGPT. The default is
@@ -129,7 +129,7 @@ Claude and ChatGPT access is off until you connect it, and needs two extra steps
    private data. Everything else, including the `/oauth/authorize` approval page your own browser opens,
    can stay on your VPN.
 
-The [Traefik files used on Tuna](deploy/tuna/pocket-http1/) are a working example, including a daily update of
+The [Traefik files for `pocket.tinzia.com`](deploy/tuna/pocket-http1/) are a working example, including a daily update of
 OpenAI's addresses.
 
 After setup, open the origin in Safari and use Share → Add to Home Screen.
@@ -260,11 +260,11 @@ transfer method, pending uploads, errors and last verified synchronization.
   unidentified. Embeddings and profiles stay in the local SQLite database.
   Matches are suggestions only and require owner confirmation. No person is
   identified from the words or topic of a conversation. Use
-  `python -m lab.benchmark_speakers <recording_sha256>` on Tuna to sweep
+  `python -m lab.benchmark_speakers <recording_sha256>` on the server to sweep
   legacy ECAPA thresholds; only aggregate metrics are written to the protected
   benchmark directory. Diarization quality still needs review against labeled
   speech; very short turns may not yield a usable voice sample.
-  On Tuna run `set -a; . /etc/openpocketpro-diarization.env; set +a` followed
+  On the server run `set -a; . /etc/openpocketpro-diarization.env; set +a` followed
   by `/opt/venv/bin/python /opt/lab/benchmark_speakers.py <recording_sha256>`.
 - Use encrypted storage. Back up the entire pocket-data volume with the app
   stopped, including library.sqlite3 and the audio files. Keep independent
